@@ -36,7 +36,9 @@ update this file (incl. the changelog) in the same change.**
   Never compute realized option P/L from `proceeds + comm` or from the raw SubTotal value elsewhere.
 - Stocks: the FIFO book (`STOCKS TABLE`) books assigned shares at the strike (`perShare = 0`); no premium adjustment.
 - Assigned table: “Stock cost / share” = strike; break-even (strike ∓ premium) is shown for information only.
-- Closed options detail table includes assigned contracts (status `Assigned`, buyback 0).
+- Closed options detail table includes assigned contracts (status `Assigned`, buyback 0). It matches FIFO on
+  both sides (sold → bought back, and bought → sold, marked `(long)`) with **signed** commissions (exchange
+  rebates are positive), so the sum of all rows = `closedNet`.
 - Win rate (count of wins / losses only, no P&L amount changes): an assigned short **put** is judged by its
   break-even. Result = `realPL − max(0, strike − stock close on the assignment day) × shares`; > 0 is a win,
   < 0 a loss. The close is the `C. Price` of the stock-side `A` row (same ticker and day); if it is missing,
@@ -68,18 +70,30 @@ update this file (incl. the changelog) in the same change.**
   **include** assignment premium. Loading the full history avoids these fallbacks.
 - The “IBKR statement” note under the stock table shows IBKR’s figures, which differ by the assigned premium.
 
+## 5a. NAV flow and reconciliation (all amounts in base currency)
+
+- Reconciliation: stock and option P&L are already net of commissions, so only Forex conversion commissions
+  are added (never the total `Commissions` line of Change in NAV).
+- R&U is kept from the newest statement only; Forex P&L = newest Forex total + Forex **realized** of the earlier ones.
+- MtM breakdown comes from `Mark-to-Market Performance Summary` (position + transaction) summed over all files.
+- Dividends, interest, withholding tax and fees come from Change in NAV (summed over all files). SYEP income is
+  posted inside Interest: it is shown as lending and taken out of interest.
+- Statements of one account with overlapping periods are rejected when loading.
+
 ## 6. Invariants — check after every change
 
 Run the app with both statements loaded (2025 + 2026) and check:
 
 1. For every month: closed part of the monthly options chart = same month in the Closed P&L matrix.
 2. Sum of the quarters = sum of the months; a quarter with only one month so far equals that month
-   (2026 statement: Oct '26 = Q4 '26 = **+$1,403.63**).
+   (2026 statement to Oct 22: Oct '26 = Q4 '26 = **+$1,308.12**).
 3. Moving premium between options and stocks must not change the total: options realized + stocks P&L in
    USD is the same before and after (2026: options +753.47 ⇔ USD stocks −753.47), and the NAV
    reconciliation difference is unchanged.
 4. `MOD1 20NOV26 135 P` premium (+448.95) is in Nov '26 open premium, not in Sep '26.
 5. Assigned shares show the strike as cost (EOSE lot 2026-10-12: $3.50/sh).
+6. Sum of the profit column of the closed detail table = `closedNet` (statements to Oct 22, 2026: +$23,060.57).
+7. The MtM breakdown adds up to Change in NAV's Mark-to-Market with no `Other` row; reconciliation difference ≈ +€17.43.
 
 ## 7. Known pitfalls
 
@@ -108,6 +122,11 @@ the strike (§2, §5) and every premium stays realized option P&L.
 - Invariant: loading or changing this tab does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-01 (v2.20): NAV reconciliation no longer counts commissions twice and includes earlier years' Forex P&L;
+  MtM breakdown from the MtM section (§5a); detail table with signed commissions and long round trips; income from
+  Change in NAV, SYEP counted once; overlapping statements rejected. Realized option and stock P&L unchanged.
+  Invariant 2 figure corrected: v2.9 code gives the same +1,308.12 on this statement.
 
 - 2026-12-01 (v2.19): win rate judges assigned puts by break-even on the assignment day (§2) instead of always
   by the premium. Only the win / loss counts change (2026: 127/20 → 126/21); no P&L figure changes.

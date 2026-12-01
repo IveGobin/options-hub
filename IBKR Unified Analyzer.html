@@ -604,7 +604,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.19</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.20</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -698,7 +698,7 @@
         <table class="open-table">
           <thead><tr>
             <th>#</th><th>Ticker</th><th>Type</th><th>Exp. date</th><th>Strike</th><th>Qty</th>
-            <th data-unit="disp">Premium collected</th><th data-unit="usd">Per share</th><th data-unit="usd">80% / share</th><th data-unit="disp">Cost to close</th>
+            <th data-unit="disp">Premium collected</th><th data-unit="usd">Per share</th><th data-unit="usd">80% / share</th><th data-unit="disp" title="What closing would cost; negative = bought option, closing it brings money in">Cost to close</th>
             <th data-unit="disp">Unrealized P&amp;L</th><th>% Kept</th><th data-unit="disp">Exposure</th><th>Days left</th>
           </tr></thead>
           <tbody id="open-tbody"></tbody>
@@ -1324,6 +1324,31 @@ function processIBKR(sections) {
     else if (r[2]==='Equity and Index Options') optionsRU.push(obj);
   }
 
+  // Realized Forex P&L of the earlier loaded statements (R&U itself is kept from the newest one only).
+  let fxRealEarlier = 0, _earlierCat = null;
+  for (const r of getData(sections, EARLIER_PREFIX + 'Realized & Unrealized Performance Summary')) {
+    if (r[2]!=='Total') _earlierCat = r[2];
+    else if (_earlierCat==='Forex') fxRealEarlier += num(r[iRUReal]);
+  }
+
+  // ── MARK-TO-MARKET by category, all loaded statements (base currency) ──
+  // mtm = position + transaction P/L (adds up to "Mark-to-Market" in Change in NAV); commissions are separate there.
+  const mtmByCat = {};
+  {
+    const mc = colMap(sections,'Mark-to-Market Performance Summary');
+    const iPos = ci(mc,'mark-to-market p/l position',8), iTrn = ci(mc,'mark-to-market p/l transaction',9), iCom = ci(mc,'mark-to-market p/l commissions',10);
+    for (const sec of ['Mark-to-Market Performance Summary', EARLIER_PREFIX + 'Mark-to-Market Performance Summary']) {
+      let cat = null;
+      for (const r of getData(sections, sec)) {
+        if (!(r[2]||'').startsWith('Total')) { cat = r[2]; continue; }
+        if (r[2]!=='Total' || !cat) continue;
+        const c = mtmByCat[cat] || (mtmByCat[cat] = { mtm:0, comm:0 });
+        c.mtm += num(r[iPos]) + num(r[iTrn]);
+        c.comm += num(r[iCom]);
+      }
+    }
+  }
+
   // ── OPEN POSITIONS ──
   const opCols    = colMapLast(sections,'Open Positions',5);
   const iOpSym    = ci(opCols,'symbol',5);
@@ -1553,7 +1578,7 @@ function processIBKR(sections) {
     if (!premCollected) {
       const sellTrades = (tradesBySym[sym]||[]).filter(t=>t.qty<0);
       let totalSellQty = 0, totalPremCollected = 0;
-      sellTrades.forEach(t => { totalSellQty += Math.abs(t.qty); totalPremCollected += Math.abs(t.proceeds) - Math.abs(t.comm); });
+      sellTrades.forEach(t => { totalSellQty += Math.abs(t.qty); totalPremCollected += Math.abs(t.proceeds) + t.comm; });
       premCollected = totalSellQty > 0 ? (qty / totalSellQty) * totalPremCollected : 0;
     }
     const perShare = qty > 0 ? premCollected/(qty*100) : 0;
@@ -1646,25 +1671,22 @@ function processIBKR(sections) {
   const iDepAmt = ci(depCols,'amount',5);
   const deposits = getData(sections,'Deposits & Withdrawals').filter(r=>r[2]!=='Total');
   const totalDeposits = deposits.reduce((s,r)=>s+num(r[iDepAmt]),0);
-  const feesData = getData(sections,'Fees').filter(r=>r[2]==='Other Fees');
-  const feesCols = colMap(sections,'Fees');
-  const iFeesAmt = ci(feesCols,'amount',6);
-  const totalFees = feesData.reduce((s,r)=>s+num(r[iFeesAmt]),0);
+  const totalFees = num(nc['Other Fees']||0);   // base currency, summed over all loaded statements
   const totalComm = num(nc['Commissions']||0);
 
   // ── INCOME ──
-  const div_data   = getData(sections,'Dividends').find(r=>r[2]==='Total in EUR');
-  const divEur     = div_data ? num(div_data[5]) : 0;
-  const int_data   = getData(sections,'Interest');
-  const intEur     = (int_data.find(r=>r[2]==='Total in EUR') ? num(int_data.find(r=>r[2]==='Total in EUR')[5]) : 0);
-  const accrualRow = getData(sections,'Interest Accruals').find(r=>r[2]==='Base Currency Summary'&&r[3]==='Ending Accrual Balance');
+  // Change in NAV holds these in base currency, summed over all loaded statements.
+  const divEur     = num(nc['Dividends']||0);
+  const whtVal     = num(nc['Withholding Tax']||0);
+  const accrualRow = getData(sections,'Interest Accruals').filter(r=>r[2]==='Base Currency Summary'&&r[3]==='Ending Accrual Balance').pop();
   const accrualEur = accrualRow ? num(accrualRow[4]) : 0;
-  const whtEurRow  = getData(sections,'Withholding Tax').find(r=>r[2]==='Total in EUR');
-  const whtCols    = colMap(sections,'Withholding Tax');
-  const whtVal     = whtEurRow ? num(whtEurRow[ci(whtCols,'amount',5)]) : 0;
-  const lendRows   = getData(sections,'Stock Yield Enhancement Program Securities Lent Interest Details');
-  const lendTotal  = lendRows.find(r=>r[2]==='Total in EUR');
-  const lendVal    = lendTotal ? num(lendTotal[10]) : 0;
+  // Stock lending (SYEP) income is posted inside Interest: show it once, as lending. Only when no lending
+  // row is posted yet use the totals of the lending details.
+  const sylRows    = getData(sections,'Interest').filter(r => /SYEP|IBKR Managed Securities/i.test(r[4]||''));
+  const sylPosted  = sylRows.reduce((s,r) => s + (r[2]==='EUR' ? num(r[5]) : num(r[5]) / (fxRateOn(r[3]) || eurUsdRate)), 0);
+  const intEur     = num(nc['Interest']||0) - sylPosted;
+  const lendVal    = sylRows.length ? sylPosted
+    : getData(sections,'Stock Yield Enhancement Program Securities Lent Interest Details').filter(r=>r[2]==='Total in EUR').reduce((s,r)=>s+num(r[10]),0);
   const totalInflow = divEur + Math.max(0,intEur) + Math.max(0,accrualEur) + Math.max(0,lendVal);
   const totalDeductions = Math.abs(Math.min(0,whtVal)) + Math.abs(Math.min(0,totalFees));
 
@@ -1687,7 +1709,6 @@ function processIBKR(sections) {
 
   // ── OPTIONS SUMMARY (open) ──
   const openPremiumCollected = openPositions.reduce((s,p)=>s+p.premiumCollected,0);
-  const openBuybackCost      = openPositions.reduce((s,p)=>s+p.currentValue,0);
   const openUnrPL            = openPositions.reduce((s,p)=>s+p.unrPL,0);
   const totalExposure        = openPositions.filter(p=>p.type==='P').reduce((s,p)=>s+(p.exposure||0),0);
 
@@ -1707,7 +1728,6 @@ function processIBKR(sections) {
   const navCosts     = navComm+navOtherFees+navSalesTax;
   const navCheck     = navStart+navDeposits+navMtM+navIncome+navCosts+navFX;
   const navDiff      = Math.abs(navCheck-navEnd);
-  const mtmStocks    = stocks.reduce((s,o)=>s+o.total,0);
 
   // Chart data for options by month
   const MONTH_ABBR = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
@@ -1887,15 +1907,15 @@ function processIBKR(sections) {
     period, acctName, acctId, generated, twr,
     navStart, navEnd, navMap,
     navMtM, navDeposits, navDividends, navWHT, navDivAcc, navInterest, navIntAcc, navOtherFees, navComm, navSalesTax, navFX,
-    navIncome, navCosts, navCheck, navDiff, mtmStocks,
+    navIncome, navCosts, navCheck, navDiff,
     stocks, openStocks, openPositions, assignedPositions,
     closedPL, closedOptions, closedWin, closedLose, closedWinRate, closedGross, closedLoss, closedNet,
-    openPremiumCollected, openBuybackCost, openUnrPL, totalExposure,
+    openPremiumCollected, openUnrPL, totalExposure,
     stockRealNet, stockUnrNet, stockTotal, stocksTable,
     endCashEUR, endCashUSD, settledCashEUR, settledCashUSD, collateralUSD, collateralBase, totalCashEUR,
     fxEURcash, fxUSDinEUR, eurUsdRate, deposits, totalDeposits, totalFees, totalComm,
     divEur, intEur, accrualEur, whtVal, lendVal, totalInflow, totalDeductions,
-    instrMap, ruCatTotals,
+    instrMap, ruCatTotals, fxRealEarlier, mtmByCat,
     stockTradeMap,
     organicPL: navEnd - navStart - totalDeposits,
     optByMonth, sortedMonths,
@@ -1913,7 +1933,7 @@ dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classL
 dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
 dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); if(e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
 dropZone.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => { if(fileInput.files.length) loadFiles(fileInput.files); });
+fileInput.addEventListener('change', () => { if(fileInput.files.length) loadFiles(fileInput.files); fileInput.value = ''; });
 
 function resetApp() {
   document.getElementById('dashboard').style.display = 'none';
@@ -1934,6 +1954,8 @@ const NEWEST_ONLY_SECTIONS = new Set([
   'Total P/L for Statement Period',
   'Realized & Unrealized Performance Summary', // cumulative snapshot, not incremental — would duplicate symbols if concatenated across files
 ]);
+const EARLIER_PREFIX = 'Earlier statements: ';
+const EARLIER_TOTALS_SECTIONS = ['Realized & Unrealized Performance Summary', 'Mark-to-Market Performance Summary'];
 // Change in NAV needs special merge: sum all fields except Starting/Ending Value
 const CHANGE_IN_NAV_SUM_FIELDS = new Set([
   'Mark-to-Market','Deposits & Withdrawals','Dividends','Withholding Tax',
@@ -1949,6 +1971,9 @@ function mergeSections(allSections) {
 
   // 1. Newest-only sections
   NEWEST_ONLY_SECTIONS.forEach(sec => {
+    // Category totals of the earlier statements are still needed (Forex P&L, mark-to-market breakdown).
+    if (EARLIER_TOTALS_SECTIONS.includes(sec))
+      merged[EARLIER_PREFIX + sec] = allSections.slice(0, -1).flatMap(x => x.sections[sec] || []);
     if (newest[sec]) merged[sec] = newest[sec];
     else if (oldest[sec]) merged[sec] = oldest[sec];
   });
@@ -2140,7 +2165,23 @@ function stmtEndNav(sections) {
   return row ? num(row[iCur]) : null;
 }
 
+// Two statements of one account must not cover the same days: trades, deposits and fees would count twice.
+// parsed: [{sections, name}]; throws an Error naming the two files.
+function checkOverlap(parsed) {
+  const info = parsed.map(p => {
+    const field = (sec, f) => { const r = getData(p.sections, sec).find(x => x[2] === f); return r ? r[3] : ''; };
+    const parts = field('Statement', 'Period').split(' - ');
+    const t = x => new Date(x.trim()).getTime();
+    return { name: p.name, acct: field('Account Information', 'Account'), from: t(parts[0]), to: t(parts[parts.length - 1]) };
+  });
+  info.forEach((a, i) => info.slice(i + 1).forEach(b => {
+    if (a.acct === b.acct && a.from <= b.to && b.from <= a.to)
+      throw new Error(a.name + ' and ' + b.name + ' cover overlapping periods, so trades would be counted twice. Load each period only once.');
+  }));
+}
+
 function loadFiles(files) {
+  document.getElementById('error-box').innerHTML = '';
   const fileArr = Array.from(files);
   const results = new Array(fileArr.length);
   let done = 0;
@@ -2163,6 +2204,7 @@ function loadFiles(files) {
             if (!getData(p.sections, 'Statement').length)
               throw new Error(p.name + ' is not an IBKR Activity Statement CSV.');
           });
+          checkOverlap(parsed);
           // Sort by period end ascending
           parsed.forEach(p => { p.periodEnd = getPeriodEnd(p.sections); });
           parsed.sort((a, b) => a.periodEnd - b.periodEnd);
@@ -2385,10 +2427,15 @@ function renderNavFlow(d) {
   function nbGroup(title, rows) {
     return `<div class="nb-group"><div class="nb-group-title">${title}</div>${rows}</div>`;
   }
+  // One row per asset category (all loaded statements); a remainder is shown instead of being hidden in a category.
+  const MTM_LABELS = { 'Stocks':'Stocks', 'Equity and Index Options':'Options', 'Forex':'Forex (cash in other currencies)' };
+  const mtmCats = Object.entries(d.mtmByCat || {});
+  const mtmRest = d.navMtM - mtmCats.reduce((a, [, c]) => a + c.mtm, 0);
+  const mtmRows = mtmCats.map(([k, c]) => nbRow(escHtml(MTM_LABELS[k] || k), c.mtm)).join('') +
+    (Math.abs(mtmRest) >= 0.05 ? nbRow('Other', mtmRest) : '');
   document.getElementById('nav-breakdown').innerHTML =
     nbGroup('Mark-to-market breakdown',
-      nbRow('Stocks (realized + unrealized)', d.mtmStocks) +
-      nbRow('Options (unrealized positions)', d.navMtM - d.mtmStocks) +
+      mtmRows +
       nbTotal('Total MtM', d.navMtM)) +
     nbGroup('Income detail',
       nbRow('Dividends received',   d.navDividends) +
@@ -2425,15 +2472,18 @@ function navReconciliation(d) {
   const stockEur = fig.total;
   const stockFxEur = fig.fx;
   const forexStmt = d.ruCatTotals && d.ruCatTotals.Forex ? d.ruCatTotals.Forex.total : null;
+  const forexAll = forexStmt != null ? forexStmt + (d.fxRealEarlier || 0) : (d.fxRealEarlier || null);
+  // Stock and option commissions are already inside their P&L; only currency-conversion commissions are left.
+  const forexComm = d.mtmByCat && d.mtmByCat.Forex ? d.mtmByCat.Forex.comm : 0;
   const comps = [
     ['Stocks (realized + unrealized, per-lot FX)', stockEur],
     ['Options (closed + open unrealized)', ((d.closedNet || 0) + (d.openUnrPL || 0)) / rate],
     ['Dividends + withholding tax', (d.navDividends || 0) + (d.navWHT || 0)],
     ['Interest', d.navInterest || 0],
     ['Dividend / interest accruals', (d.navDivAcc || 0) + (d.navIntAcc || 0)],
-    ['Commissions', d.navComm || 0],
+    ['Forex conversion commissions', forexComm],
     ['Fees + sales tax', (d.navOtherFees || 0) + (d.navSalesTax || 0)],
-    ['FX effect (statement Forex P&L, minus the part already in stock P&L; + other FX translations)', (forexStmt != null ? forexStmt - stockFxEur : 0) + (d.navFX || 0)],
+    ['FX effect (statement Forex P&L, minus the part already in stock P&L; + other FX translations)', (forexAll != null ? forexAll - stockFxEur : 0) + (d.navFX || 0)],
   ];
   const sum = comps.reduce((a, c) => a + c[1], 0);
   if (!fin(sum) || !fin(target)) return null;
@@ -2754,56 +2804,48 @@ function buildClosedDetailRows(tradesBySym) {
       return da - db;
     });
 
-    const openQueue = [];
+    const openQueue = [];   // open lots, FIFO, all on the same side (side: -1 sold, +1 bought)
 
     for (const t of sorted) {
       const tDate = t.date instanceof Date ? t.date : (t.date ? new Date(t.date) : null);
+      const contracts = Math.abs(t.qty);
+      if (!contracts) continue;
+      const side  = t.qty < 0 ? -1 : 1;
+      const price = Math.abs(t.proceeds) / contracts;
+      const fee   = (t.comm || 0) / contracts;          // signed: − cost, + exchange rebate
+      const codes = (t.code || '').split(';').map(c => c.trim());
+      const status = codes.includes('Ep') || codes.includes('Ex') ? 'Expired' : codes.includes('A') ? 'Assigned' : 'Closed';
 
-      if (t.qty < 0) {
-        const contracts = Math.abs(t.qty);
-        openQueue.push({
-          date: tDate,
-          pricePerContract:   Math.abs(t.proceeds) / contracts,
-          openFeePerContract: Math.abs(t.comm || 0) / contracts,
-          remaining: contracts
+      let left = contracts;
+      while (left > 1e-9 && openQueue.length > 0 && openQueue[0].side !== side) {
+        const lot = openQueue[0];
+        const matched = Math.min(lot.remaining, left);
+        const isLong  = lot.side > 0;                   // bought first, sold later
+
+        const premium   = matched * (isLong ? price : lot.price);   // received
+        const buyback   = matched * (isLong ? lot.price : price);   // paid
+        const openFee   = matched * lot.fee;
+        const closeFee  = matched * fee;
+        const profit    = premium - buyback + openFee + closeFee;
+        const base      = isLong ? buyback : premium;
+        const profitPct = base > 0 ? (profit / base) * 100 : null;
+
+        // Assigned options are included: the premium is realized option P/L (buyback = 0),
+        // the shares are booked at the strike (OPTIONS_PNL_RULES.md).
+        rows.push({
+          ticker: parsed.ticker, sym, isLong,
+          type: parsed.type, strike: parsed.strike,
+          qty: matched, openDate: lot.date, closeDate: tDate,
+          premium, buyback, openFee, closeFee, profit, profitPct, status
         });
-      } else if (t.qty > 0) {
-        let toClose = t.qty;
-        const closeDate = tDate;
-        const closePricePerContract  = Math.abs(t.proceeds) / t.qty;
-        const closeFeePerContract    = Math.abs(t.comm || 0) / t.qty;
 
-        const code = (t.code || '').toUpperCase();
-        let status;
-        if (code.includes('EP') || code.includes('EX')) status = 'Expired';
-        else if (code.includes('A') && !code.includes('O')) status = 'Assigned';
-        else status = 'Closed';
-
-        while (toClose > 0 && openQueue.length > 0) {
-          const lot = openQueue[0];
-          const matched = Math.min(lot.remaining, toClose);
-
-          const premium   = matched * lot.pricePerContract;
-          const buyback   = matched * closePricePerContract;
-          const openFee   = -(matched * lot.openFeePerContract);   // negative = cost
-          const closeFee  = -(matched * closeFeePerContract);       // negative = cost
-          const profit    = premium - buyback + openFee + closeFee;
-          const profitPct = premium > 0 ? (profit / premium) * 100 : null;
-
-          // Assigned options are included: the premium is realized option P/L (buyback = 0),
-          // the shares are booked at the strike (OPTIONS_PNL_RULES.md).
-          rows.push({
-            ticker: parsed.ticker, sym,
-            type: parsed.type, strike: parsed.strike,
-            qty: matched, openDate: lot.date, closeDate,
-            premium, buyback, openFee, closeFee, profit, profitPct, status
-          });
-
-          lot.remaining -= matched;
-          toClose -= matched;
-          if (lot.remaining === 0) openQueue.shift();
-        }
+        lot.remaining -= matched;
+        left -= matched;
+        if (lot.remaining <= 1e-9) openQueue.shift();
       }
+      // The rest opens a lot, unless it closes something that is not in the loaded files.
+      if (left > 1e-9 && (codes.includes('O') || !codes.includes('C')))
+        openQueue.push({ side, date: tDate, price, fee, remaining: left });
     }
   }
 
@@ -2868,15 +2910,15 @@ function renderDetailTable() {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${escHtml(r.ticker)}</td>
-      <td class="dim">${escHtml(r.sym)}</td>
+      <td class="dim">${escHtml(r.sym)}${r.isLong ? ' <span title="Bought first, sold later">(long)</span>' : ''}</td>
       <td>${fmtNative(r.strike, '$', r.strike%1===0?0:2)}</td>
       <td>${r.qty}</td>
       <td class="dim">${fmtD(r.openDate)}</td>
       <td class="dim">${fmtD(r.closeDate)}</td>
       <td class="pos">${dPnl(r.premium, 'USD')}</td>
       <td class="${r.buyback>0?'neg':'dim'}">${r.buyback>0 ? dPnl(-Math.abs(r.buyback), 'USD') : '—'}</td>
-      <td class="neg">${r.openFee!==0 ? dPnl(-Math.abs(r.openFee), 'USD') : '—'}</td>
-      <td class="neg">${r.closeFee!==0 ? dPnl(-Math.abs(r.closeFee), 'USD') : '—'}</td>
+      <td class="${pnlCls(r.openFee)}">${dPnl(r.openFee, 'USD')}</td>
+      <td class="${pnlCls(r.closeFee)}">${dPnl(r.closeFee, 'USD')}</td>
       <td class="${profCls}">${dPnl(r.profit, 'USD')}</td>
       <td class="${profCls}">${pctStr}</td>
       <td><span class="status-pill ${statusCls}">${r.status}</span></td>`;
@@ -2899,8 +2941,8 @@ function renderDetailTable() {
     '',                                                                                                        // Close Date
     { html:dPnl(totalPremium, 'USD'), class:'pos' },                                                      // Premium Collected
     '',                                                                                                        // Paid to Close
-    { html:dPnl(-Math.abs(totalOpenFee), 'USD'), class:'neg' },                                            // Open Fee
-    { html:dPnl(-Math.abs(totalCloseFee), 'USD'), class:'neg' },                                           // Close Fee
+    { html:dPnl(totalOpenFee, 'USD'), class:pnlCls(totalOpenFee) },                                            // Open Fee
+    { html:dPnl(totalCloseFee, 'USD'), class:pnlCls(totalCloseFee) },                                           // Close Fee
     { html:dPnl(totalProfit, 'USD'), class:totCls },                                   // Profit
     { html:fmtPct(avgPct), class:totCls },                                                                     // Profit %
     '',                                                                                                        // Status
@@ -2957,7 +2999,7 @@ function renderOpenTable(openPositions) {
       <td><span class="premium-pill${p.premiumCollected<0?' debit':''}">${fmtPrem(p.premiumCollected)}</span></td>
       <td class="mono" style="color:${p.premiumCollected<0?'var(--red)':'var(--accent)'};font-size:11px;">${fmtPnl(perShare, '$')}/sh</td>
       <td class="mono" style="color:${p.premiumCollected<0?'var(--muted)':'var(--green)'};font-weight:600;">${p.premiumCollected<0?'—':fmtNative(perShare*0.2, '$')}</td>
-      <td class="mono" style="color:var(--muted)">${dMoney(p.currentValue, 'USD')}</td>
+      <td class="mono" style="color:var(--muted)">${dMoney(p.isLong ? -p.currentValue : p.currentValue, 'USD')}</td>
       <td class="${unrCls}">${unrStr}</td>
       <td>${keptEl}</td>
       <td class="mono">${p.exposure!==null?fmtK(p.exposure):'—'}</td>
@@ -2967,8 +3009,11 @@ function renderOpenTable(openPositions) {
   const totPrem  = openPositions.reduce((s,p)=>s+p.premiumCollected,0);
   const totUnrPL = openPositions.reduce((s,p)=>s+p.unrPL,0);
   const totExp   = openPositions.filter(p=>p.type==='P').reduce((s,p)=>s+(p.exposure||0),0);
-  const totCtC   = openPositions.reduce((s,p)=>s+p.currentValue,0);
-  const totKept  = totPrem>0 ? ((totPrem-totCtC)/totPrem)*100 : null;
+  const totCtC   = openPositions.reduce((s,p)=>s+(p.isLong?-p.currentValue:p.currentValue),0);   // net
+  // % kept only makes sense for sold options
+  const sold     = openPositions.filter(p=>!p.isLong);
+  const soldPrem = sold.reduce((s,p)=>s+p.premiumCollected,0);
+  const totKept  = soldPrem>0 ? (soldPrem-sold.reduce((s,p)=>s+p.currentValue,0))/soldPrem*100 : null;
   const totKCls  = totKept===null?'':totKept>=75?'high':totKept>=40?'mid':totKept>=0?'low':'neg';
   const totUnrCls = totUnrPL>0?'unr-pos':totUnrPL<0?'unr-neg':'unr-neu';
   const totUnrStr = dPnl(totUnrPL, 'USD');
@@ -3177,13 +3222,17 @@ function renderMonthlyPremium(openPositions) {
   const months = [];
   for (let i=0;i<4;i++) { const d=new Date(now.getFullYear(),now.getMonth()+i,1); months.push({year:d.getFullYear(),month:d.getMonth(),label:d.toLocaleString('en-US',{month:'long',year:'numeric'}),total:0,tickers:{}}); }
   let otherTotal=0, otherTickers={};
+  // Expiry already passed but still open in the (older) statement: own card, not "Beyond 4 mo."
+  const expired={label:'Past expiry (older statement)',total:0,tickers:{}};
   openPositions.forEach(p => {
     const prem=p.premiumCollected; if(prem===0) return;
     const expY=p.expiry.getFullYear(), expM=p.expiry.getMonth();
+    if (daysLeft(p.expiry) < 0) { expired.total+=prem; expired.tickers[p.ticker]=(expired.tickers[p.ticker]||0)+prem; return; }
     let matched=false;
     months.forEach(m => { if(expY===m.year&&expM===m.month) { m.total+=prem; m.tickers[p.ticker]=(m.tickers[p.ticker]||0)+prem; matched=true; } });
     if (!matched) { otherTotal+=prem; otherTickers[p.ticker]=(otherTickers[p.ticker]||0)+prem; }
   });
+  if (Object.keys(expired.tickers).length) months.unshift(expired);
   months.forEach(m => {
     const card = document.createElement('div');
     card.className = 'month-card'+(m.total!==0?' has-data':'');
@@ -3221,10 +3270,12 @@ function renderWeeklyCalendar(openPositions) {
   const fridays=[]; let cursor=nextFriday(now);
   while(cursor<=furthest) { fridays.push(new Date(cursor)); cursor=new Date(cursor); cursor.setDate(cursor.getDate()+7); }
   const fridayMap = {};
+  let pastTotal=0; const pastTickers={};   // expiry passed, still open in the statement
   fridays.forEach(f => { const k=f.toISOString().slice(0,10); fridayMap[k]={total:0,tickers:{},fridayDate:new Date(f)}; });
   openPositions.forEach(p => {
     const prem=p.premiumCollected; if(prem===0) return;
     const exp=new Date(p.expiry); exp.setHours(0,0,0,0);
+    if (exp < now) { pastTotal+=prem; pastTickers[p.ticker]=(pastTickers[p.ticker]||0)+prem; return; }
     for (const fKey of Object.keys(fridayMap)) {
       const fri=fridayMap[fKey].fridayDate; const mon=new Date(fri); mon.setDate(fri.getDate()-4);
       if (exp>=mon&&exp<=fri) { fridayMap[fKey].total+=prem; fridayMap[fKey].tickers[p.ticker]=(fridayMap[fKey].tickers[p.ticker]||0)+prem; break; }
@@ -3238,6 +3289,12 @@ function renderWeeklyCalendar(openPositions) {
     monthLabels[mk]=f.toLocaleString('en-US',{month:'long',year:'numeric'});
   });
   const outerGrid=document.createElement('div'); outerGrid.className='weekly-grid';
+  if (Object.keys(pastTickers).length) {
+    const group=document.createElement('div'); group.className='week-month-group';
+    const chips=Object.entries(pastTickers).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).map(([t,v])=>`<span class="week-ticker-chip">${escHtml(t)}<span style="${v<0?'color:var(--red)':''}">${fmtPrem(v,0)}</span></span>`).join('');
+    group.innerHTML=`<div class="week-month-header"><span>Past expiry (older statement)</span><span class="week-month-total" style="${pastTotal<0?'color:var(--red)':''}">${fmtPrem(pastTotal,0)}</span></div><div class="week-rows"><div class="week-row has-exp"><div class="week-row-inner"><div class="week-tickers">${chips}</div></div></div></div>`;
+    outerGrid.appendChild(group);
+  }
   Object.keys(monthGroups).sort().forEach(mk => {
     const fKeys=monthGroups[mk]; const monthTotal=fKeys.reduce((s,k)=>s+(fridayMap[k]?.total||0),0);
     const group=document.createElement('div'); group.className='week-month-group';
@@ -4056,12 +4113,25 @@ function renderCharts(data) {
     const expCanvas = document.getElementById('expChart');
     const expEmpty  = document.getElementById('exp-chart-empty');
 
+    // Last day a position closed on that date still counts (close dates are exclusive).
+    const dayBefore = s => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() - 1); return d; };
     // Open put positions (already have openDate, expiry, exposure)
     const allPuts = [];
     const openSymsInChart = new Set();
     data.openPositions.filter(p => p.type === 'P' && p.exposure && p.openDate && p.expiry).forEach(p => {
-      allPuts.push({ sym: p.sym, openDate: p.openDate, expiry: p.expiry, exposure: p.exposure, qty: p.qty, strike: p.strike });
       openSymsInChart.add(p.sym);
+      // Segments give the real quantity over time (partial closes, reopenings), if they explain today's quantity.
+      const segs = !p.isLong && data.optTradeMap[p.sym] && data.optTradeMap[p.sym].segments || [];
+      const last = segs[segs.length - 1];
+      if (!last || last.closeDate || last.qty !== p.qty) {
+        allPuts.push({ sym: p.sym, openDate: p.openDate, expiry: p.expiry, exposure: p.exposure, qty: p.qty, strike: p.strike });
+        return;
+      }
+      segs.forEach(seg => {
+        const openDate = new Date(seg.openDate + 'T00:00:00');
+        const expiry = seg.closeDate ? dayBefore(seg.closeDate) : new Date(p.expiry);
+        if (expiry >= openDate) allPuts.push({ sym: p.sym, openDate, expiry, exposure: p.exposure / p.qty * seg.qty, qty: seg.qty, strike: p.strike });
+      });
     });
 
     // Closed put options: use pre-computed segments from optTradeMap
@@ -4085,8 +4155,7 @@ function renderCharts(data) {
         if (seg.closeDate) {
           // closeDate is exclusive: position was open up to but NOT including closeDate
           // Subtract 1 day so the closing day is not counted
-          const cd = new Date(seg.closeDate + 'T00:00:00');
-          expiry = new Date(cd.getTime() - 86400000);
+          expiry = dayBefore(seg.closeDate);
         } else {
           expiry = parsed.expiry;
         }
@@ -4103,8 +4172,7 @@ function renderCharts(data) {
         const openDate = new Date(tradeInfo.firstDate + 'T00:00:00');
         let expiry;
         if (isClosed && tradeInfo.lastDate) {
-          const lastD = new Date(tradeInfo.lastDate + 'T00:00:00');
-          expiry = new Date(lastD.getTime() - 86400000);
+          expiry = dayBefore(tradeInfo.lastDate);
         } else {
           expiry = parsed.expiry;
         }
@@ -4114,13 +4182,11 @@ function renderCharts(data) {
       }
     });
 
-    // Remove zero-duration entries (openDate >= expiry) — these are options opened
-    // and closed on the same day and should not contribute to any day's exposure.
-    // Also remove any closed-position entries that somehow ended up in the future
-    // (data artifacts from maxQty reconstruction).
+    // Same-day round trips are already left out above (last day < open day). expiry = last day the position
+    // counts, so openDate = expiry is a position held for one night and must stay.
     const today0 = new Date(); today0.setHours(0,0,0,0);
     allPuts.forEach(p => { if (p.openDate) { p.openDate.setHours(0,0,0,0); } if (p.expiry) { p.expiry.setHours(0,0,0,0); } });
-    const allPutsFiltered = allPuts.filter(p => p.openDate && p.expiry && p.expiry > p.openDate);
+    const allPutsFiltered = allPuts.filter(p => p.openDate && p.expiry && p.expiry >= p.openDate);
     allPuts.length = 0;
     allPutsFiltered.forEach(p => allPuts.push(p));
 
