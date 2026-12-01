@@ -14,7 +14,7 @@ update this file (incl. the changelog) in the same change.**
 | `Realized & Unrealized Performance Summary` | list of option symbols, open vs. closed (`unrTotal`) |
 | `Open Positions` | open options: quantity, cost basis (premium), value, unrealized P/L |
 | `Financial Instrument Information` | option symbol aliases after corporate actions (see §4) |
-| `Trades` – `Order` rows (Stocks) | FIFO stock lots |
+| `Trades` – `Order` rows (Stocks) | FIFO stock lots; `C. Price` of `A` rows = stock close on the assignment day (win rate only) |
 
 ## 2. Assignment / exercise rule (the core rule)
 
@@ -37,7 +37,12 @@ update this file (incl. the changelog) in the same change.**
 - Stocks: the FIFO book (`STOCKS TABLE`) books assigned shares at the strike (`perShare = 0`); no premium adjustment.
 - Assigned table: “Stock cost / share” = strike; break-even (strike ∓ premium) is shown for information only.
 - Closed options detail table includes assigned contracts (status `Assigned`, buyback 0).
-- Win rate: an assigned short option with positive premium counts as a win.
+- Win rate (count of wins / losses only, no P&L amount changes): an assigned short **put** is judged by its
+  break-even. Result = `realPL − max(0, strike − stock close on the assignment day) × shares`; > 0 is a win,
+  < 0 a loss. The close is the `C. Price` of the stock-side `A` row (same ticker and day); if it is missing,
+  the sign of `realPL` decides. Later stock moves do not count (they are stock P&L). Assigned calls: sign of
+  `realPL`. Because of this, `Gross win` / `Gross loss` (split by the sign of `realPL`) need not match the counts.
+  Example: `EOSE 16OCT26 3.5 P` +116.61 − (3.50 − 2.39) × 500 = −438.39 → loss.
 
 ## 3. Month attribution
 
@@ -103,6 +108,9 @@ the strike (§2, §5) and every premium stays realized option P&L.
 - Invariant: loading or changing this tab does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-01 (v2.19): win rate judges assigned puts by break-even on the assignment day (§2) instead of always
+  by the premium. Only the win / loss counts change (2026: 127/20 → 126/21); no P&L figure changes.
 
 - 2026-11-13 (v2.16): added the `Stocks & CC` tab (§8): premium-adjusted avg cost per held stock, open
   covered calls, contracts still free to sell. Read-only view, no change to any P&L figure. Mobile preview m10.

@@ -604,7 +604,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.18</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.19</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -1359,6 +1359,7 @@ function processIBKR(sections) {
   const itRealPL = ci(tCols,'realized p/l',13);
   const itCode   = ci(tCols,'code',15);
   const itBasis  = ci(tCols,'basis',12);
+  const itClose  = ci(tCols,'c. price',9);
 
   // Options P&L rules: see OPTIONS_PNL_RULES.md – read before changing any options calculation,
   // and update it in the same change.
@@ -1530,6 +1531,14 @@ function processIBKR(sections) {
 
   // ── ASSIGNED POSITIONS ──
   const assignedPositions = [];
+  // Stock close ("C. Price") on the assignment day, from the stock side of each assignment. Win rate only.
+  const assignDay = v => (v||'').trim().substring(0,10);
+  const assignStockClose = {};
+  for (const r of getData(sections,'Trades')) {
+    if (r[2]!=='Order' || r[3]!=='Stocks' || !(r[itCode]||'').split(';').map(c=>c.trim()).includes('A')) continue;
+    const px = num(r[itClose]);
+    if (px > 0) assignStockClose[(r[itSym]||'').trim() + '|' + assignDay(r[itDate])] = px;
+  }
   for (const r of tradesRaw) {
     const code = (r[itCode]||'').trim();
     if (!code.split(';').map(c=>c.trim()).includes('A')) continue;
@@ -1551,8 +1560,11 @@ function processIBKR(sections) {
     // Shares are booked at the STRIKE; the premium is realized option P/L (OPTIONS_PNL_RULES.md).
     // breakEven is informational only and is not used in any calculation.
     const breakEven = parsed.type==='P' ? parsed.strike-perShare : parsed.strike+perShare;
+    // Win rate only, never part of any P&L: how far the assigned shares were below the strike that day.
+    const stockClose = assignStockClose[parsed.ticker + '|' + assignDay(r[itDate])] || null;
+    const belowStrike = (parsed.type==='P' && stockClose) ? Math.max(0, parsed.strike - stockClose) * qty * 100 : 0;
     assignedPositions.push({ sym, ticker:parsed.ticker, type:parsed.type, strike:parsed.strike,
-      qtyContracts:qty, sharesAssigned:qty*100, assignDate, premCollected, perShare, breakEven,
+      qtyContracts:qty, sharesAssigned:qty*100, assignDate, premCollected, perShare, breakEven, stockClose, belowStrike,
       realAtAssign: num(r[itRealPL]) + premCollected });
   }
 
@@ -1595,9 +1607,14 @@ function processIBKR(sections) {
   // Includes partially-closed positions (e.g. a partial buyback of a short put),
   // whose realized loss/gain was previously ignored because the position still
   // had unrealized P/L. Premium of assigned options counts as realized option P/L
-  // (a win), and the shares are booked at the strike — see OPTIONS_PNL_RULES.md.
-  const closedWin  = closedPL.filter(c => c.realTotal > 0).length;
-  const closedLose = closedPL.filter(c => c.realTotal < 0).length;
+  // and the shares are booked at the strike — see OPTIONS_PNL_RULES.md.
+  // Win/loss COUNT only: an assigned put is judged by its break-even, i.e. realized P/L minus how far the
+  // shares were below the strike on the assignment day. The P/L amounts below do not include that drop.
+  const belowStrikeBySym = {};
+  for (const a of assignedPositions) belowStrikeBySym[a.sym] = (belowStrikeBySym[a.sym]||0) + a.belowStrike;
+  const winResult  = c => c.realTotal - (belowStrikeBySym[c.sym]||0);
+  const closedWin  = closedPL.filter(c => winResult(c) > 0).length;
+  const closedLose = closedPL.filter(c => winResult(c) < 0).length;
   const closedWinRate = (closedWin+closedLose) > 0 ? (closedWin/(closedWin+closedLose)*100).toFixed(0) : 0;
   const closedGross = closedPL.reduce((s,c) => s + (c.realTotal>0?c.realTotal:0), 0);
   const closedLoss  = closedPL.reduce((s,c) => s + (c.realTotal<0?c.realTotal:0), 0);
