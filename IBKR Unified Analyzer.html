@@ -603,7 +603,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.22</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.23</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -957,32 +957,19 @@
     <div class="section-title" style="font-size:10px;font-weight:700;color:#888;letter-spacing:0.1em;text-transform:uppercase;padding:1.5rem 0 0.5rem;">Exposure</div>
 
     <div class="section">
-      <div class="section-title" id="ua-section-exp" data-unit-suffix>Peak Options Exposure by Month</div>
+      <div class="section-title" id="ua-section-exp">Put exposure, % of NAV</div>
       <div class="chart-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
-          <div class="chart-card-title" style="margin:0;" id="ua-chart-exp-title" data-unit-suffix>Cumulative options exposure by month</div>
+          <div class="chart-card-title" style="margin:0;" id="ua-chart-exp-title">Average and peak by month</div>
           <div class="chart-legend">
-            <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#a78bfa;"></span><span id="ua-chart-exp-legend">Put exposure</span></span>
+            <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#eab308;"></span><span id="ua-chart-exp-legend">Month average</span></span>
+            <span class="chart-legend-item"><span style="width:14px;height:3px;background:var(--text);display:inline-block;"></span><span id="ua-chart-exp-legend-peak">Peak day</span></span>
           </div>
         </div>
-        <div style="font-size:11px;color:var(--muted);margin-bottom:12px;" id="ua-chart-exp-sub">Peak simultaneous put exposure on any single day within each month · NAV thresholds use EUR/USD rate from statement</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:12px;" id="ua-chart-exp-sub"></div>
         <div style="position:relative;height:280px;"><canvas id="expChart"></canvas></div>
         <div id="exp-chart-empty" style="display:none;text-align:center;padding:40px;color:var(--muted);font-size:13px;"></div>
-      </div>
-    </div>
-
-    <div class="section">
-      <div class="section-title" id="ua-section-exp-total" data-unit-suffix>Total Exposure Till Now</div>
-      <div class="chart-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
-          <div class="chart-card-title" style="margin:0;" id="ua-chart-exptotal-title" data-unit-suffix>Running total of all put exposure ever opened</div>
-          <div class="chart-legend">
-            <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#ffd32a;"></span><span id="ua-chart-exptotal-legend">Cumulative put exposure</span></span>
-          </div>
-        </div>
-        <div style="font-size:11px;color:var(--muted);margin-bottom:12px;" id="ua-chart-exptotal-sub">Sum of all put option exposure ever opened, accumulated month by month (never decreases)</div>
-        <div style="position:relative;height:280px;"><canvas id="expTotalChart"></canvas></div>
-        <div id="exp-total-chart-empty" style="display:none;text-align:center;padding:40px;color:var(--muted);font-size:13px;"></div>
+        <div style="font-size:11px;color:var(--muted);margin-top:10px;" id="exp-chart-note"></div>
       </div>
     </div>
 
@@ -2250,7 +2237,7 @@ function renderDashMsg() {
   document.getElementById('dash-msg').innerHTML = msgs.map(m => '<div class="error-msg">⚠ ' + escHtml(m) + '</div>').join('');
 }
 
-let _chartOpt = null, _chartStock = null, _chartExp = null, _chartExpTotal = null, _chartNavGrowth = null;
+let _chartOpt = null, _chartStock = null, _chartExp = null, _chartNavGrowth = null;
 
 // Warning when the statement is older than usual. IBKR statements always end on an earlier day, so up to one
 // missing working day (e.g. Friday's statement on Monday) is normal and shows nothing.
@@ -2545,7 +2532,8 @@ function navReconHtml(d) {
 // ═══════════════════════════════════════════════════════════════════
 // PORTFOLIO GROWTH BY MONTH (estimated NAV trajectory)
 // ═══════════════════════════════════════════════════════════════════
-function renderNavGrowthChart(data) {
+// Estimated month-end NAV (EUR): exact deposits + the period P&L spread by trading activity. null = nothing to chart.
+function navEstimate(data) {
   const sections = data._sections || {};
 
   // 1. Build ordered list of months covering the period (deposits + trades dates)
@@ -2562,7 +2550,7 @@ function renderNavGrowthChart(data) {
   const trades = (sections['Trades']||[]).filter(r => r[1]==='Data' && r[2]==='Order');
   trades.forEach(r => { const m = monthKey((r[itDateT]||'').substring(0,10)); if (m) allMonths.add(m); });
 
-  if (allMonths.size === 0) return; // nothing to chart
+  if (allMonths.size === 0) return null; // nothing to chart
 
   let sortedMonths = Array.from(allMonths).sort();
 
@@ -2628,6 +2616,54 @@ function renderNavGrowthChart(data) {
       }
     }
   }
+
+  return { sortedMonths, labels, navSeries, depSeries, deposits, depCols };
+}
+
+// NAV (EUR) on any day, with the same estimate as the Portfolio growth chart, moved so that it passes exactly
+// through the official values (period start, statement ending NAVs, NAV history .json). Deposits count from their
+// own date. Returns t => { nav, est } ; est = no official values close enough around that day.
+function navTimeline(data) {
+  const e = navEstimate(data);
+  if (!e) return null;
+  const DAY = 86400000;
+  const deps = e.deposits.map(r => ({ t:new Date((r[e.depCols.date]||'').substring(0,10) + 'T00:00:00').getTime(), a:num(r[e.depCols.amount]) }))
+                         .filter(d => isFinite(d.t));
+  const depAt = t => deps.reduce((v, d) => d.t <= t ? v + d.a : v, data.navStart || 0);
+  const interp = (pts, t, k) => {
+    const n = pts.findIndex(p => p.t >= t);
+    if (n === 0) return pts[0][k];
+    if (n < 0) return pts[pts.length - 1][k];
+    const a = pts[n-1], b = pts[n];
+    return a[k] + (b[k] - a[k]) * (t - a.t) / (b.t - a.t);
+  };
+  const [y0, m0] = e.sortedMonths[0].split('-').map(Number);
+  const t0 = new Date(y0, m0 - 1, 1).getTime();
+  const end = new Date(String(data.period || '').split(' - ').pop().trim()).getTime();
+  const shape = [{ t:t0, v:0 }];
+  e.sortedMonths.forEach((m, i) => {
+    const [y, mo] = m.split('-').map(Number);
+    const t = new Date(y, mo, 1).getTime();
+    shape.push({ t: end > t0 && end < t ? Math.max(end, shape[shape.length-1].t + 1) : t, v: e.navSeries[i] - e.depSeries[i] });
+  });
+  const official = ((data.navHist && data.navHist.points) || []).map(h => ({ t:h.ts, nav:h.nav }));
+  const add = (t, nav) => { if (isFinite(t) && t && !official.some(o => Math.abs(o.t - t) <= 3*DAY)) official.push({ t, nav }); };
+  (data.stmtEnds || []).forEach(x => add(x.end, x.nav));
+  add(end, data.navEnd);
+  if (!official.some(o => o.t < t0)) add(t0, depAt(t0 - 1));
+  official.sort((a, b) => a.t - b.t);
+  official.forEach(o => { o.off = o.nav - depAt(o.t) - interp(shape, o.t, 'v'); });
+  return t => {
+    const prev = official.filter(o => o.t <= t).pop(), next = official.find(o => o.t >= t);
+    return { nav: depAt(t) + interp(shape, t, 'v') + (official.length ? interp(official, t, 'off') : 0),
+             est: !(prev && next && next.t - prev.t <= 45*DAY) };
+  };
+}
+
+function renderNavGrowthChart(data) {
+  const est = navEstimate(data);
+  if (!est) return;
+  const { sortedMonths, labels, navSeries, depSeries, deposits, depCols } = est;
 
   // 8. Render chart
   if (_chartNavGrowth) { _chartNavGrowth.destroy(); _chartNavGrowth = null; }
@@ -4143,7 +4179,6 @@ function renderStockPLDatabar(data) {
 
 function renderCharts(data) {
   if (_chartExp)      { _chartExp.destroy();      _chartExp=null; }
-  if (_chartExpTotal) { _chartExpTotal.destroy(); _chartExpTotal=null; }
 
   // ── OPTIONS P&L BY MONTH — data-bar table, split into realized (solid)
   // and open-premium (hatched) segments, kept in chronological order
@@ -4154,7 +4189,7 @@ function renderCharts(data) {
   // and unrealized (hatched) segments, sorted by total size. ──
   renderStockPLDatabar(data);
 
-  // ── CUMULATIVE OPTIONS EXPOSURE BY MONTH ──
+  // ── PUT EXPOSURE AS % OF THE NAV OF THAT DAY, average and peak by month ──
   try { (function() {
     const expCanvas = document.getElementById('expChart');
     const expEmpty  = document.getElementById('exp-chart-empty');
@@ -4170,7 +4205,7 @@ function renderCharts(data) {
       const segs = !p.isLong && data.optTradeMap[p.sym] && data.optTradeMap[p.sym].segments || [];
       const last = segs[segs.length - 1];
       if (!last || last.closeDate || last.qty !== p.qty) {
-        allPuts.push({ sym: p.sym, openDate: p.openDate, expiry: p.expiry, exposure: p.exposure, qty: p.qty, strike: p.strike });
+        allPuts.push({ sym: p.sym, openDate: new Date(p.openDate), expiry: new Date(p.expiry), exposure: p.exposure, qty: p.qty, strike: p.strike });
         return;
       }
       segs.forEach(seg => {
@@ -4230,452 +4265,106 @@ function renderCharts(data) {
 
     // Same-day round trips are already left out above (last day < open day). expiry = last day the position
     // counts, so openDate = expiry is a position held for one night and must stay.
-    const today0 = new Date(); today0.setHours(0,0,0,0);
     allPuts.forEach(p => { if (p.openDate) { p.openDate.setHours(0,0,0,0); } if (p.expiry) { p.expiry.setHours(0,0,0,0); } });
     const allPutsFiltered = allPuts.filter(p => p.openDate && p.expiry && p.expiry >= p.openDate);
     allPuts.length = 0;
     allPutsFiltered.forEach(p => allPuts.push(p));
 
-    if (!allPuts.length) {
-      expCanvas.style.display = 'none';
-      expEmpty.style.display  = 'block';
-      expEmpty.textContent    = uaT('no_exposure_data');
-      return;
-    }
-    expCanvas.style.display = '';
-    expEmpty.style.display  = 'none';
-
-    // Find date range across all puts
-    let minDate = allPuts.reduce((m, p) => p.openDate < m ? p.openDate : m, allPuts[0].openDate);
-    let maxDate = allPuts.reduce((m, p) => p.expiry  > m ? p.expiry  : m, allPuts[0].expiry);
-
-    // Build list of month start points from minDate to maxDate
+    const noteEl = document.getElementById('exp-chart-note');
+    noteEl.textContent = '';
+    const navAt = navTimeline(data);
+    const end = new Date(String(data.period || '').split(' - ').pop().trim());   // nothing is known after the statement
+    const first = allPuts.reduce((m, p) => !m || p.openDate < m ? p.openDate : m, null);
     const months = [];
-    let cur = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
-    const endMonth = new Date(maxDate.getFullYear(), maxDate.getMonth(), 1);
-    while (cur <= endMonth) {
-      months.push(new Date(cur));
-      cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+    if (first && navAt && !isNaN(end)) {
+      // Working days from the first put to the end of the statement.
+      for (const d = new Date(first); d <= end; d.setDate(d.getDate() + 1)) {
+        if (d.getDay() % 6 === 0) continue;
+        const { nav, est } = navAt(d.getTime());
+        if (!(nav > 0)) continue;
+        const iso = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+        const usd = allPuts.reduce((s, p) => p.openDate <= d && p.expiry >= d ? s + p.exposure : s, 0);
+        const day = { date:new Date(d), usd, nav, est, pct: usd / (fxRateOn(iso) || data.eurUsdRate || 1.10) / nav * 100 };
+        const key = iso.substring(0,7);
+        let m = months[months.length - 1];
+        if (!m || m.key !== key) months.push(m = { key, label: d.toLocaleString('en-US', { month:'short' }).toUpperCase() + "'" + key.slice(2,4), days:[] });
+        m.days.push(day);
+      }
     }
+    const ok = months.some(m => m.days.some(x => x.usd > 0));
+    expCanvas.parentElement.style.display = ok ? '' : 'none';
+    expEmpty.style.display = ok ? 'none' : 'block';
+    expEmpty.textContent   = ok ? '' : uaT('no_exposure_data');
+    if (!ok) return;
 
-    const MONTH_ABBR_E = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-    const labels = months.map(m => MONTH_ABBR_E[m.getMonth()] + "'" + String(m.getFullYear()).slice(2));
-
-    // For each month: PEAK simultaneous exposure on any event day
-    const today = new Date(); today.setHours(0,0,0,0);
-    const todayMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-
-    // Current exposure right now (for annotation)
-    let currentExposure = 0;   // USD until converted below
-    allPuts.forEach(p => {
-      if (p.openDate <= today && p.expiry >= today) currentExposure += p.exposure;
+    const avg = (m, k) => m.days.reduce((s, x) => s + x[k], 0) / m.days.length;
+    months.forEach(m => {
+      m.avg  = avg(m, 'pct');
+      m.peak = m.days.reduce((a, x) => x.pct > a.pct ? x : a);
+      m.est  = m.days.filter(x => x.est).length * 2 > m.days.length;
     });
+    const ZONES = [[300,'220,38,38'], [200,'234,88,12'], [100,'234,179,8'], [0,'34,197,94']];
+    const zone = (v, a) => `rgba(${ZONES.find(z => v >= z[0])[1]},${a})`;
+    const fmtD = d => d.toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
+    noteEl.textContent = uaT('chart_exp_until') + ' ' + fmtD(end) + '. ' + (months.some(m => m.est) ? uaT('chart_exp_est') : '');
 
-    const exposureDataUSD = months.map(m => {
-      const monthStart = m;
-      const monthEnd   = new Date(m.getFullYear(), m.getMonth() + 1, 0);
-      const isFutureMonth = monthStart > todayMonth;
-
-      // For future months: only count currently-open positions (those open today)
-      // that will still be active during that month (expiry >= monthStart).
-      // This prevents closed positions or maxQty artifacts from inflating future bars,
-      // and ensures future bars can never exceed current exposure.
-      if (isFutureMonth) {
-        let fut = 0;
-        allPuts.forEach(p => {
-          if (p.openDate <= today && p.expiry >= today && p.expiry >= monthStart) {
-            fut += p.exposure;
-          }
-        });
-        return +fut.toFixed(0);
-      }
-
-      // Past / current month: find peak simultaneous exposure on any event day
-      // For the current month: only count up to today (not future event dates in this month)
-      const isCurrentMonth = monthStart.getTime() === todayMonth.getTime();
-      const monthCap = isCurrentMonth ? today : monthEnd;
-      const eventDates = new Set();
-      eventDates.add(monthStart.getTime());
-      eventDates.add(monthCap.getTime());
-      allPuts.forEach(p => {
-        if (p.openDate >= monthStart && p.openDate <= monthCap) eventDates.add(p.openDate.getTime());
-        if (p.expiry  >= monthStart && p.expiry  <= monthCap)   eventDates.add(p.expiry.getTime());
-      });
-      let peak = 0;
-      eventDates.forEach(ts => {
-        const day = new Date(ts);
-        let simultaneous = 0;
-        allPuts.forEach(p => {
-          if (p.openDate <= day && p.expiry >= day) simultaneous += p.exposure;
-        });
-        if (simultaneous > peak) peak = simultaneous;
-      });
-      return +peak.toFixed(0);
-    });
-
-    // Notionals are USD; chart is drawn in the display currency
-    const exposureData = exposureDataUSD.map(v => Math.round(toDisp(v, 'USD')));
-    const currentExposureUSD = currentExposure;
-    currentExposure = toDisp(currentExposure, 'USD');
-
-    // Debug log
-    console.log('=== Cumulative Exposure breakdown ===');
-    allPuts.forEach(p => {
-      try { console.log(p.sym, '| open:', p.openDate instanceof Date ? p.openDate.toISOString().slice(0,10) : p.openDate, '| expiry:', p.expiry instanceof Date ? p.expiry.toISOString().slice(0,10) : p.expiry, '| $'+p.exposure.toLocaleString(), '| qty:', p.qty, '| strike:', p.strike); } catch(e) {}
-    });
-    console.log('Monthly:', labels.map((l,i)=>l+':$'+exposureData[i]).join(', '));
-    console.log('=====================================');
-
-    // Portfolio NAV in USD (navEnd is EUR, exposure is USD — use as rough guide)
-    // We colour the fill by ratio: exposure / navEnd
-    // <1x = green, 1-2x = yellow, 2-3x = orange, >3x = red
-    const navEUR = data.navEnd || 1;
-    // Convert NAV to USD using actual EUR/USD rate from Forex Balances
-    const eurUsdRate = data.eurUsdRate || 1.10;
-    const navUSD = toDisp(navEUR, 'EUR');   // NAV in the display currency (name kept for the threshold code below)
-    console.log('NAV EUR:', navEUR, '| EUR/USD rate:', eurUsdRate, '| NAV USD:', navUSD, '| thresholds: 1x=$'+navUSD.toFixed(0)+' 2x=$'+(navUSD*2).toFixed(0)+' 3x=$'+(navUSD*3).toFixed(0));
-
-    // Build a gradient based on the data range
-    function makeExposureGradient(ctx, chartArea, scales, navUSD) {
-      const { top, bottom } = chartArea;
-      const grad = ctx.createLinearGradient(0, top, 0, bottom);
-
-      // Convert NAV threshold values to gradient stop positions using actual Y scale
-      const yToStop = val => {
-        const px = scales.y.getPixelForValue(val);
-        return Math.min(1, Math.max(0, (px - top) / (bottom - top)));
-      };
-
-      const s3 = yToStop(navUSD * 3); // pixel position of 3× NAV
-      const s2 = yToStop(navUSD * 2);
-      const s1 = yToStop(navUSD * 1);
-      const s0 = yToStop(0);           // bottom of chart (= 1.0 if Y min is 0)
-
-      // Build stops top → bottom
-      grad.addColorStop(0,                        'rgba(220,38,38,0.6)');  // above 3× = red
-      if (s3 < 1) {
-        grad.addColorStop(Math.max(0, s3),        'rgba(220,38,38,0.6)');
-        grad.addColorStop(Math.min(1, s3 + 0.001),'rgba(234,88,12,0.55)'); // 2–3× = orange
-      }
-      if (s2 < 1) {
-        grad.addColorStop(Math.max(0, s2),        'rgba(234,88,12,0.55)');
-        grad.addColorStop(Math.min(1, s2 + 0.001),'rgba(234,179,8,0.5)'); // 1–2× = yellow
-      }
-      if (s1 < 1) {
-        grad.addColorStop(Math.max(0, s1),        'rgba(234,179,8,0.5)');
-        grad.addColorStop(Math.min(1, s1 + 0.001),'rgba(34,197,94,0.4)'); // <1× = green
-      }
-      grad.addColorStop(1, 'rgba(34,197,94,0.1)');
-      return grad;
-    }
-
-    // Plugin that redraws gradient fill on each render
-    const gradientFillPlugin = {
-      id: 'exposureGradientFill',
-      beforeDatasetsDraw(chart) {
-        const { ctx, chartArea, scales } = chart;
+    // Fixed lines at 100 / 200 / 300% of NAV (the same for every month)
+    const linesPlugin = {
+      id: 'exposureLines',
+      afterDraw({ ctx, chartArea, scales }) {
         if (!chartArea) return;
-        const dataset = chart.data.datasets[0];
-        const meta = chart.getDatasetMeta(0);
-        if (!meta.data.length) return;
-
-        const grad = makeExposureGradient(ctx, chartArea, scales, navUSD);
-
-        ctx.save();
-        ctx.beginPath();
-        // Trace along data points
-        meta.data.forEach((pt, i) => {
-          i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y);
-        });
-        // Close path down to baseline
-        const lastPt = meta.data[meta.data.length - 1];
-        const firstPt = meta.data[0];
-        const base = scales.y.getPixelForValue(0);
-        ctx.lineTo(lastPt.x, base);
-        ctx.lineTo(firstPt.x, base);
-        ctx.closePath();
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.restore();
-      }
-    };
-
-    // Point colour by ratio
-    const pointColors = exposureData.map((v, i) => {
-      const monthDate = months[i];
-      const isFuture = monthDate > todayMonth;
-      // Future months: colour based on actual value but never redder than current exposure colour
-      const r = v / navUSD;
-      if (r >= 3) return isFuture ? '#f97316' : '#ef4444'; // cap future at orange
-      if (r >= 2) return '#f97316';
-      if (r >= 1) return '#eab308';
-      return '#22c55e';
-    });
-
-    // Horizontal threshold lines
-    const thresholdPlugin = {
-      id: 'exposureThresholds',
-      afterDraw(chart) {
-        const { ctx, chartArea, scales } = chart;
-        if (!chartArea) return;
-
-        // Horizontal NAV threshold lines
-        const thresholds = [
-          { val: navUSD,     color: 'rgba(234,179,8,0.6)',   label: '1× NAV' },
-          { val: navUSD * 2, color: 'rgba(234,88,12,0.6)',   label: '2× NAV' },
-          { val: navUSD * 3, color: 'rgba(220,38,38,0.6)',   label: '3× NAV' },
-        ];
-        thresholds.forEach(({ val, color, label }) => {
-          const y = scales.y.getPixelForValue(val);
+        [100, 200, 300].forEach(v => {
+          const y = scales.y.getPixelForValue(v);
           if (y < chartArea.top || y > chartArea.bottom) return;
           ctx.save();
           ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(chartArea.left, y);
-          ctx.lineTo(chartArea.right, y);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = color;
-          ctx.font = "10px 'Space Mono', monospace";
-          ctx.textAlign = 'right';
-          ctx.fillText(label, chartArea.right - 4, y - 3);
+          ctx.strokeStyle = zone(v, 0.7);
+          ctx.beginPath(); ctx.moveTo(chartArea.left, y); ctx.lineTo(chartArea.right, y); ctx.stroke();
           ctx.restore();
         });
-
-        // Vertical "Today" line — interpolated between month points
-        const MONTH_ABBR_T = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-        const now = new Date();
-        const todayLabel = MONTH_ABBR_T[now.getMonth()] + "'" + String(now.getFullYear()).slice(2);
-        const todayIdx = labels.indexOf(todayLabel);
-        if (todayIdx === -1) return;
-        const meta = chart.getDatasetMeta(0);
-        if (!meta.data[todayIdx]) return;
-
-        // Interpolate: how far through the current month are we?
-        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        const dayFraction = (now.getDate() - 1) / daysInMonth; // 0 = start, 1 = end
-
-        // Interpolate between PREVIOUS month point and CURRENT month point
-        const xCur  = meta.data[todayIdx].x;
-        const xPrev = meta.data[todayIdx - 1] ? meta.data[todayIdx - 1].x : xCur;
-        const x = xPrev + (xCur - xPrev) * dayFraction;
-
-        // TODAY vertical line
-        ctx.save();
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(x, chartArea.top);
-        ctx.lineTo(x, chartArea.bottom);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(255,255,255,0.7)';
-        ctx.font = "bold 10px 'Space Mono', monospace";
-        ctx.textAlign = 'center';
-        ctx.fillText('TODAY', x, chartArea.top + 10);
-        ctx.restore();
-
-        // Current exposure annotation — dot + horizontal dashed line + label
-        const xCurExp  = meta.data[todayIdx].x;
-        const xPrevExp = meta.data[todayIdx - 1] ? meta.data[todayIdx - 1].x : xCurExp;
-        const daysInMonthCur = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        const dayFracCur = (now.getDate() - 1) / daysInMonthCur;
-        const xToday = xPrevExp + (xCurExp - xPrevExp) * dayFracCur;
-        const yCurExp = scales.y.getPixelForValue(currentExposure);
-
-        if (yCurExp >= chartArea.top && yCurExp <= chartArea.bottom) {
-          ctx.save();
-          // Horizontal dashed line from left edge to TODAY position
-          ctx.setLineDash([4, 3]);
-          ctx.strokeStyle = 'rgba(200,255,0,0.6)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(chartArea.left, yCurExp);
-          ctx.lineTo(xToday, yCurExp);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          // Dot at intersection of TODAY line and current exposure
-          ctx.beginPath();
-          ctx.arc(xToday, yCurExp, 6, 0, Math.PI * 2);
-          ctx.fillStyle = '#c8ff00';
-          ctx.fill();
-          ctx.strokeStyle = '#000';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          // Label
-          ctx.fillStyle = '#c8ff00';
-          ctx.font = "bold 11px 'Space Mono', monospace";
-          ctx.textAlign = 'left';
-          const label = 'NOW ' + dispSym() + currentExposure.toLocaleString(undefined, {maximumFractionDigits:0});
-          ctx.fillText(label, chartArea.left + 6, yCurExp - 7);
-          ctx.restore();
-        }
-
       }
     };
-
     _chartExp = new Chart(expCanvas, {
-      type: 'line',
-      plugins: [gradientFillPlugin, thresholdPlugin],
+      type: 'bar',
+      plugins: [linesPlugin],
       data: {
-        labels,
-        datasets: [{
-          label: 'Put exposure',
-          data: exposureData,
-          borderColor: '#a78bfa',
-          backgroundColor: 'transparent', // gradient plugin handles fill
-          pointBackgroundColor: pointColors,
-          pointBorderColor: pointColors,
-          pointRadius: 5,
-          pointHoverRadius: 7,
-          fill: false,
-          tension: 0.3,
-          borderWidth: 2,
-        }]
+        labels: months.map(m => m.label),
+        datasets: [
+          { type:'line', label:'Peak', data: months.map(m => m.peak.pct), showLine:false, pointStyle:'line',
+            pointRadius:10, pointHoverRadius:12, pointBorderWidth:3,
+            pointBorderColor: () => getComputedStyle(document.body).getPropertyValue('--text').trim() },
+          { label:'Average', data: months.map(m => m.avg), backgroundColor: months.map(m => zone(m.avg, m.est ? 0.45 : 0.85)),
+            borderRadius:4, maxBarThickness:46 }
+        ]
       },
       options: {
         responsive: true, maintainAspectRatio: false,
+        interaction: { mode:'index', intersect:false },
         plugins: {
           legend: { display: false },
           tooltip: {
+            filter: item => item.datasetIndex === 1,
+            displayColors: false,
             callbacks: {
               label: ctx => {
-                const v = ctx.parsed.y;
-                const ratio = (v / navUSD).toFixed(1);
-                return ' ' + dispSym() + v.toLocaleString(undefined, {maximumFractionDigits:0}) + '  (' + ratio + '× NAV  |  EUR/USD ' + eurUsdRate.toFixed(4) + ')';
+                const m = months[ctx.dataIndex], money = (v, c) => dispSym() + Math.round(toDisp(v, c)).toLocaleString();
+                const about = e => e ? ' ≈ ' : ' ';
+                return [
+                  uaT('chart_exp_legend') + ': ' + m.avg.toFixed(0) + '%  (' + money(avg(m, 'usd'), 'USD') + ' / NAV' + about(m.est) + money(avg(m, 'nav'), 'EUR') + ')',
+                  uaT('chart_exp_peak') + ' ' + fmtD(m.peak.date) + ': ' + m.peak.pct.toFixed(0) + '%  (' + money(m.peak.usd, 'USD') + ' / NAV' + about(m.peak.est) + money(m.peak.nav, 'EUR') + ')'
+                ];
               }
             }
           }
         },
         scales: {
           x: { ticks: {color:'#5a6473', font:{size:12,family:'Space Mono'}}, grid: {display:false} },
-          y: { ticks: {color:'#5a6473', font:{size:11}, callback: v=>dispSym()+v.toLocaleString()}, grid: {color:'rgba(128,128,128,0.07)'}, border: {display:false} }
+          y: { min:0, grace:'8%', ticks: {color:'#5a6473', font:{size:11}, callback: v => v + '%'}, grid: {color:'rgba(128,128,128,0.07)'}, border: {display:false} }
         }
       }
     });
-
-    // Add colour legend below chart
-    const legendEl = expCanvas.parentElement;
-    const existing = legendEl.querySelector('.exp-colour-legend');
-    if (existing) existing.remove();
-    const legDiv = document.createElement('div');
-    legDiv.className = 'exp-colour-legend';
-    legDiv.style.cssText = 'display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:11px;color:var(--muted);font-family:"Space Mono",monospace;';
-    [
-      ['rgba(34,197,94,0.7)',  '< 1× NAV'],
-      ['rgba(234,179,8,0.7)',  '1–2× NAV'],
-      ['rgba(234,88,12,0.7)',  '2–3× NAV'],
-      ['rgba(220,38,38,0.7)',  '> 3× NAV'],
-    ].forEach(([col, lbl]) => {
-      legDiv.innerHTML += `<span style="display:flex;align-items:center;gap:5px;"><span style="width:12px;height:12px;border-radius:3px;background:${col};flex-shrink:0;display:inline-block;"></span>${lbl}</span>`;
-    });
-    legendEl.appendChild(legDiv);
-
   })(); } catch(e) { console.error('Exposure chart error:', e); _renderFailed.push('Exposure chart'); }
 
-  // ── TOTAL EXPOSURE TILL NOW (running cumulative sum of all exposure ever opened) ──
-  try { (function() {
-    const totalCanvas = document.getElementById('expTotalChart');
-    const totalEmpty  = document.getElementById('exp-total-chart-empty');
-
-    // Reuse same allPuts collection logic
-    const allPuts = [];
-    const openSymsTotal = new Set();
-    data.openPositions.filter(p => p.type === 'P' && p.exposure && p.openDate && p.expiry).forEach(p => {
-      allPuts.push({ openDate: p.openDate, exposure: p.exposure });
-      openSymsTotal.add(p.sym);
-    });
-    if (data.optionsRU) {
-      data.optionsRU.filter(o => o.unrTotal === 0).forEach(o => {
-        const sym = (o.sym || '').trim();
-        if (openSymsTotal.has(sym)) return; // already counted
-        const parsed = parseOptSym(sym);
-        if (!parsed || parsed.type !== 'P') return;
-        const tradeInfo = data.optTradeMap && data.optTradeMap[sym];
-        if (!tradeInfo || !tradeInfo.firstDate) return;
-        const openDate = new Date(tradeInfo.firstDate + 'T00:00:00');
-        const qty = tradeInfo.maxQty || 1;
-        const exposure = Math.abs(parsed.strike) * qty * 100;
-        if (exposure > 0) allPuts.push({ openDate, exposure });
-      });
-    }
-
-    if (!allPuts.length) {
-      totalCanvas.style.display = 'none';
-      totalEmpty.style.display  = 'block';
-      totalEmpty.textContent    = uaT('no_exposure_data');
-      return;
-    }
-    totalCanvas.style.display = '';
-    totalEmpty.style.display  = 'none';
-
-    // Find date range
-    const minDate = allPuts.reduce((m, p) => p.openDate < m ? p.openDate : m, allPuts[0].openDate);
-    const now = new Date();
-
-    // Build month list from first open to today
-    const months = [];
-    let cur = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
-    const endMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    while (cur <= endMonth) {
-      months.push(new Date(cur));
-      cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
-    }
-
-    const MONTH_ABBR_T = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-    const labels = months.map(m => MONTH_ABBR_T[m.getMonth()] + "'" + String(m.getFullYear()).slice(2));
-
-    // For each month, add exposure of puts that OPENED in that month (cumulative, never decreases)
-    let running = 0;
-    const totalData = months.map(m => {
-      const monthStart = m;
-      const monthEnd   = new Date(m.getFullYear(), m.getMonth() + 1, 0);
-      allPuts.forEach(p => {
-        if (p.openDate >= monthStart && p.openDate <= monthEnd) {
-          running += p.exposure;
-        }
-      });
-      return Math.round(toDisp(running, 'USD'));
-    });
-
-    _chartExpTotal = new Chart(totalCanvas, {
-      type: 'line',
-      data: {
-        labels,
-        datasets: [{
-          label: 'Cumulative put exposure',
-          data: totalData,
-          borderColor: '#ffd32a',
-          backgroundColor: 'rgba(255,211,42,0.10)',
-          pointBackgroundColor: '#ffd32a',
-          pointRadius: 5,
-          pointHoverRadius: 7,
-          fill: true,
-          tension: 0.3,
-          borderWidth: 2,
-          stepped: false,
-        }]
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              label: ctx => ' ' + dispSym() + ctx.parsed.y.toLocaleString(undefined, {maximumFractionDigits:0})
-            }
-          }
-        },
-        scales: {
-          x: { ticks: {color:'#5a6473', font:{size:12,family:'Space Mono'}}, grid: {display:false} },
-          y: { ticks: {color:'#5a6473', font:{size:11}, callback: v=>dispSym()+v.toLocaleString()}, grid: {color:'rgba(128,128,128,0.07)'}, border: {display:false}, min: 0 }
-        }
-      }
-    });
-  })(); } catch(e) { console.error('Total exposure chart error:', e); _renderFailed.push('Total exposure chart'); }
 }
 // ═══════════════════════════════════════════════════════════════════
 // ALLOCATION BARS (100% stacked bar + table) — Portfolio Allocation, Cash Earned by Source
@@ -5168,6 +4857,7 @@ function applyTheme(isLight) {
   const r = window._lastRender;
   if (r) safeRender('Portfolio growth chart', () => renderNavGrowthChart(r.data));
   if (window._plTreemapData) renderTreemap('pl-treemap', window._plTreemapData);
+  if (_chartExp) _chartExp.update('none');   // peak marks take the text colour
 }
 function toggleTheme() { applyTheme(!document.body.classList.contains('light')); }
 
@@ -5184,17 +4874,15 @@ const UA_I18N = {
     chart_stock_title: 'Stock P&L by position',
     chart_stock_sub: 'Total P&L (realized + unrealized)',
     chart_stock_real: 'Realized', chart_stock_unr: 'Unrealized',
-    chart_exp_title: 'Peak options exposure by month',
-    chart_exp_sub: 'Peak simultaneous put exposure on any single day within each month',
-    chart_exp_legend: 'Put exposure',
+    chart_exp_title: 'Average and peak by month',
+    chart_exp_sub: 'Strike × 100 of all puts open on a day (USD, rate of that day) as % of the NAV on that same day. Lines at 100 / 200 / 300%.',
+    chart_exp_legend: 'Month average', chart_exp_peak: 'Peak day',
+    chart_exp_until: 'Until the end of the statement,',
+    chart_exp_est: 'Paler bars: NAV is estimated (IBKR gives it only at the statement start and end; deposits are exact). A NAV history .json makes it more accurate.',
     section_opt_pl: 'Options P&L by month',
     section_stock_pl: 'Stock P&L by position',
-    section_exp: 'Peak Options Exposure by Month',
+    section_exp: 'Put exposure, % of NAV',
     no_exposure_data: 'No exposure data available. Open put positions with open dates are required.',
-    section_exp_total: 'Total Exposure Till Now',
-    chart_exptotal_title: 'Running total of all put exposure ever opened',
-    chart_exptotal_sub: 'Sum of all put option exposure ever opened, accumulated month by month (never decreases)',
-    chart_exptotal_legend: 'Cumulative put exposure',
     section_winrate: 'Win Rate & Premium by Month',
     chart_winrate_sub: 'Premium collected vs realized P&L (bars) and win rate % (line) per open month',
     chart_winrate_prem: 'Premium collected', chart_winrate_real: 'Realized P&L', chart_winrate_wr: 'Win rate %',
@@ -5228,17 +4916,15 @@ const UA_I18N = {
     chart_stock_title: 'P&L dionica po poziciji',
     chart_stock_sub: 'Ukupni P&L (realizirano + nerealizirano)',
     chart_stock_real: 'Realizirano', chart_stock_unr: 'Nerealizirano',
-    chart_exp_title: 'Maksimalni exposure opcija po mjesecu',
-    chart_exp_sub: 'Najveći simultani put exposure u jednom danu unutar svakog mjeseca',
-    chart_exp_legend: 'Put exposure',
+    chart_exp_title: 'Prosjek i najveći dan po mjesecu',
+    chart_exp_sub: 'Strike × 100 svih putova otvorenih tog dana (USD, tečaj tog dana) kao % NAV-a istog dana. Linije na 100 / 200 / 300%.',
+    chart_exp_legend: 'Prosjek mjeseca', chart_exp_peak: 'Najveći dan',
+    chart_exp_until: 'Do kraja izvještaja,',
+    chart_exp_est: 'Bljeđi stupci: NAV je procijenjen (IBKR ga daje samo na početku i kraju izvještaja, depoziti su točni). NAV history .json ga čini točnijim.',
     section_opt_pl: 'P&L opcija po mjesecu',
     section_stock_pl: 'P&L dionica po poziciji',
-    section_exp: 'Maksimalni exposure opcija po mjesecu',
+    section_exp: 'Put exposure, % NAV-a',
     no_exposure_data: 'Nema podataka o exposureu. Potrebne su otvorene put pozicije s datumom otvaranja.',
-    section_exp_total: 'Ukupni exposure do sada',
-    chart_exptotal_title: 'Kumulativni zbroj svih put exposurea ikad otvorenih',
-    chart_exptotal_sub: 'Zbroj exposure svih put opcija ikad otvorenih, akumuliran po mjesecima (nikad se ne smanjuje)',
-    chart_exptotal_legend: 'Kumulativni put exposure',
     section_winrate: 'Win rate i premija po mjesecu',
     chart_winrate_sub: 'Premija vs realizirani P&L (stupci) i win rate % (linija) po mjesecu otvaranja',
     chart_winrate_prem: 'Premija', chart_winrate_real: 'Realizirani P&L', chart_winrate_wr: 'Win rate %',
@@ -5302,10 +4988,7 @@ function applyUAI18n() {
   const elExpLeg      = document.getElementById('ua-chart-exp-legend');
   const elSecOptPL    = document.getElementById('ua-section-opt-pl');
   const elSecStockPL  = document.getElementById('ua-section-stock-pl');
-  const elExpTotalSec = document.getElementById('ua-section-exp-total');
-  const elExpTotalTitle = document.getElementById('ua-chart-exptotal-title');
-  const elExpTotalSub   = document.getElementById('ua-chart-exptotal-sub');
-  const elExpTotalLeg   = document.getElementById('ua-chart-exptotal-legend');
+  const elExpPeak     = document.getElementById('ua-chart-exp-legend-peak');
   if (elOptTitle)   elOptTitle.textContent   = uaT('chart_opt_title');
   if (elOptSub)     elOptSub.textContent     = uaT('chart_opt_sub');
   if (elOptProfit)  elOptProfit.textContent  = uaT('chart_opt_profit');
@@ -5321,10 +5004,7 @@ function applyUAI18n() {
   if (elExpLeg)     elExpLeg.textContent     = uaT('chart_exp_legend');
   if (elSecOptPL)   elSecOptPL.textContent   = uaT('section_opt_pl');
   if (elSecStockPL) elSecStockPL.textContent = uaT('section_stock_pl');
-  if (elExpTotalSec)   elExpTotalSec.textContent   = uaT('section_exp_total');
-  if (elExpTotalTitle) elExpTotalTitle.textContent = uaT('chart_exptotal_title');
-  if (elExpTotalSub)   elExpTotalSub.textContent   = uaT('chart_exptotal_sub');
-  if (elExpTotalLeg)   elExpTotalLeg.textContent   = uaT('chart_exptotal_legend');
+  if (elExpPeak)    elExpPeak.textContent    = uaT('chart_exp_peak');
   // New charts
   const ids = [
     ['ua-section-dte','section_dte'],['ua-chart-dte-sub','chart_dte_sub'],['ua-chart-dte-trades','chart_dte_trades'],

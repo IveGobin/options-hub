@@ -130,6 +130,9 @@ the strike (§2, §5) and every premium stays realized option P&L.
 
 ## Changelog
 
+- 2026-12-01 (v2.23): no P&L change. Exposure charts replaced by one: put exposure as % of the NAV of that day (average
+  and peak day by month, until the statement end). `navEstimate` / `navTimeline` give the NAV on any day.
+
 - 2026-12-01 (v2.22): no P&L change in the main file. Mobile cards caught up with v2.20 / v2.21 (signed fees, cost to
   close and % kept with bought options, put premium of shares still held).
 
