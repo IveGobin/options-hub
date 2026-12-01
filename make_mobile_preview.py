@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 # Preview iteration, shown after the original's version (e.g. "v2.6 · m5"). Bump on every change to this script.
-PREVIEW_VERSION = 14
+PREVIEW_VERSION = 15
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'IBKR Unified Analyzer.html'
@@ -208,9 +208,9 @@ rep("</style>", """  /* ── Mobile preview: Open Options as cards ── */
   .oc-total { background:var(--surface2); border-color:rgba(0,180,216,0.4); border-left-color:rgba(0,180,216,0.4); }
 </style>""")
 
-rep("""  renderOpenTable(data.openPositions);
-""", """  renderOpenTable(data.openPositions);
-  renderOpenCards(data.openPositions);
+rep("""  safeRender('Open options table', () => renderOpenTable(data.openPositions));
+""", """  safeRender('Open options table', () => renderOpenTable(data.openPositions));
+  safeRender('Open options cards', () => renderOpenCards(data.openPositions));
 """)
 
 rep("""function renderAssignedTable(assignedPositions) {""", """// Mobile card view of the open options table: same figures, plus the 80% target, action badges and expiry groups.
@@ -231,6 +231,9 @@ function renderOpenCards(openPositions) {
   };
   const pct = (v, d) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%';
   const keptOf = p => p.premiumCollected > 0 ? ((p.premiumCollected - p.currentValue) / p.premiumCollected) * 100 : null;
+  // same rules as the table: closing a bought option brings money in; % kept only for sold options
+  const ctc = p => p.isLong ? -p.currentValue : p.currentValue;
+  const keptSum = list => { const sold = list.filter(p => !p.isLong), prem = sold.reduce((s,p)=>s+p.premiumCollected,0); return prem > 0 ? (prem - sold.reduce((s,p)=>s+p.currentValue,0)) / prem * 100 : null; };
   const keptCls = k => k >= 75 ? 'high' : k >= 40 ? 'mid' : k >= 0 ? 'low' : 'neg';
   const sorted = [...openPositions].sort((a,b) => a.expiry - b.expiry);
   const groups = [];
@@ -242,8 +245,7 @@ function renderOpenCards(openPositions) {
   let html = '';
   for (const g of groups) {
     const gPrem = g.items.reduce((s,p)=>s+p.premiumCollected,0);
-    const gCtC  = g.items.reduce((s,p)=>s+p.currentValue,0);
-    const gKept = gPrem > 0 ? ((gPrem - gCtC) / gPrem) * 100 : null;
+    const gKept = keptSum(g.items);
     html += `<div class="oc-group"><span>${g.name} (${g.items.length})</span><span class="oc-group-sum">premium ${fmtPrem(gPrem)}${gKept !== null ? ' · ' + pct(gKept, 0) + ' kept' : ''}</span></div>`;
     for (const p of g.items) {
       const dl = daysLeft(new Date(p.expiry));
@@ -267,19 +269,19 @@ function renderOpenCards(openPositions) {
             <span class="oc-title"><span class="type-badge ${p.type}">${p.type}</span><strong>${escHtml(p.ticker)}</strong><span class="oc-strike">${fmtNative(p.strike, '$', p.strike%1===0?0:2)} ×${p.qty}</span></span>
             <span class="oc-right"><span class="${p.unrPL>0?'unr-pos':p.unrPL<0?'unr-neg':'unr-neu'}">${dPnl(p.unrPL, 'USD')}${kept !== null ? `<span class="oc-kept-inline"> (${pct(kept, 1)})</span>` : ''}</span><span class="oc-chev"></span></span>
           </div>
-          <div class="oc-sub oc-line2"><span>${fmtDate(p.expiry)} · ${dl < 0 ? Math.abs(dl) + 'd ago' : dl === 0 ? 'today' : dl + 'd left'}${flag}</span><span>close <b>${dMoney(p.currentValue, 'USD')}</b></span></div>
+          <div class="oc-sub oc-line2"><span>${fmtDate(p.expiry)} · ${dl < 0 ? Math.abs(dl) + 'd ago' : dl === 0 ? 'today' : dl + 'd left'}${flag}</span><span>close <b>${dMoney(ctc(p), 'USD')}</b></span></div>
         </summary>
         <div class="oc-body">
           ${kept === null
             ? `<div class="oc-barlbl"><span>Bought option (debit) · no premium to keep</span></div>`
             : `<div class="oc-bar">${fill}</div><div class="oc-barlbl"><span>${pct(kept, 1)} kept</span><span>target 80%</span></div>`}
           ${badges.length ? `<div class="oc-badges">${badges.join('')}</div>` : ''}
-          <div class="oc-meta"><span>Premium <b>${fmtPrem(p.premiumCollected)}</b></span><span>To close <b>${dMoney(p.currentValue, 'USD')}</b></span></div>
+          <div class="oc-meta"><span>Premium <b>${fmtPrem(p.premiumCollected)}</b></span><span>To close <b>${dMoney(ctc(p), 'USD')}</b></span></div>
           <div class="sc-grid">
             <span>Qty</span><span>${p.qty}</span>
             <span>Premium / share</span><span>${fmtPnl(perShare, '$')}</span>
             <span>80% buyback price</span><span>${kept === null ? '—' : fmtNative(target, '$') + '/sh'}</span>
-            <span>Cost to close</span><span>${dMoney(p.currentValue, 'USD')}</span>
+            <span>Cost to close</span><span>${dMoney(ctc(p), 'USD')}</span>
             <span>Unrealized P&amp;L</span><span class="${pnlCls(p.unrPL)}">${dPnl(p.unrPL, 'USD')}</span>
             <span>Exposure</span><span>${p.exposure !== null ? fmtK(p.exposure) : '—'}</span>
           </div>
@@ -291,8 +293,8 @@ function renderOpenCards(openPositions) {
   const totPrem  = openPositions.reduce((s,p)=>s+p.premiumCollected,0);
   const totUnrPL = openPositions.reduce((s,p)=>s+p.unrPL,0);
   const totExp   = openPositions.filter(p=>p.type==='P').reduce((s,p)=>s+(p.exposure||0),0);
-  const totCtC   = openPositions.reduce((s,p)=>s+p.currentValue,0);
-  const totKept  = totPrem > 0 ? ((totPrem - totCtC) / totPrem) * 100 : null;
+  const totCtC   = openPositions.reduce((s,p)=>s+ctc(p),0);
+  const totKept  = keptSum(openPositions);
   const expPct = expNavPct(totExp, window._lastRender && window._lastRender.data.navEnd);
   html += `<div class="oc-card oc-total">
     <div class="oc-head"><span class="oc-title"><strong>TOTAL · ${openPositions.length}</strong></span><span class="${totUnrPL>0?'unr-pos':totUnrPL<0?'unr-neg':'unr-neu'}">${dPnl(totUnrPL, 'USD')}</span></div>
@@ -444,11 +446,11 @@ function renderDetailCards(rows) {
         <span><span class="status-pill ${r.status.toLowerCase()}">${r.status}</span> <span class="${pnlCls(r.profit)}">${pct(r.profitPct)}</span></span></div>
       <details class="sc-more"><summary>Details</summary>
         <div class="sc-grid">
-          <span>Contract</span><span>${escHtml(r.sym)}</span>
+          <span>Contract</span><span>${escHtml(r.sym)}${r.isLong ? ' (long)' : ''}</span>
           <span>Premium collected</span><span class="pos">${dPnl(r.premium, 'USD')}</span>
           <span>Paid to close</span><span class="${r.buyback>0?'neg':''}">${r.buyback>0 ? dPnl(-Math.abs(r.buyback), 'USD') : '—'}</span>
-          <span>Open fee</span><span class="neg">${r.openFee!==0 ? dPnl(-Math.abs(r.openFee), 'USD') : '—'}</span>
-          <span>Close fee</span><span class="neg">${r.closeFee!==0 ? dPnl(-Math.abs(r.closeFee), 'USD') : '—'}</span>
+          <span>Open fee</span><span class="${pnlCls(r.openFee)}">${dPnl(r.openFee, 'USD')}</span>
+          <span>Close fee</span><span class="${pnlCls(r.closeFee)}">${dPnl(r.closeFee, 'USD')}</span>
         </div>
       </details>
     </div>`;
@@ -458,7 +460,7 @@ function renderDetailCards(rows) {
   const fees = rows.reduce((s,r)=>s+r.openFee+r.closeFee,0);
   html += `<div class="oc-card oc-total">
     <div class="oc-head"><span class="oc-title"><strong>TOTAL · ${rows.length} trades</strong></span><span class="${pnlCls(totalProfit)}" style="font-family:'Space Mono',monospace;font-weight:700;">${dPnl(totalProfit, 'USD')}</span></div>
-    <div class="oc-meta"><span>Premium <b>${dPnl(totalPremium, 'USD')}</b></span><span>Fees <b>${dPnl(-Math.abs(fees), 'USD')}</b></span><span>Avg <b>${pct(totalPremium > 0 ? totalProfit / totalPremium * 100 : null)}</b></span></div>
+    <div class="oc-meta"><span>Premium <b>${dPnl(totalPremium, 'USD')}</b></span><span>Fees <b>${dPnl(fees, 'USD')}</b></span><span>Avg <b>${pct(totalPremium > 0 ? totalProfit / totalPremium * 100 : null)}</b></span></div>
   </div>`;
   box.innerHTML = html;
 }""")
@@ -488,9 +490,9 @@ rep("</style>", """  /* ── Mobile preview: Stocks & CC as cards ── */
   .cc-calls > div > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 </style>""")
 
-rep("""  try { renderCoveredCalls(data); } catch(e) { console.error('renderCoveredCalls error:', e); }
-""", """  try { renderCoveredCalls(data); } catch(e) { console.error('renderCoveredCalls error:', e); }
-  try { renderCoveredCallCards(data); } catch(e) { console.error('renderCoveredCallCards error:', e); }
+rep("""  safeRender('Stocks & CC', () => renderCoveredCalls(data));
+""", """  safeRender('Stocks & CC', () => renderCoveredCalls(data));
+  safeRender('Stocks & CC cards', () => renderCoveredCallCards(data));
 """)
 
 rep("""function renderCoveredCalls(data) {""", """// Mobile card view of the Stocks & CC table: same buildCoveredCalls() figures as the table.
@@ -511,7 +513,7 @@ function renderCoveredCallCards(data) {
                  : r.maxContracts === 0 ? '<b>0</b> (&lt; 100 sh)' : `<b class="${r.canSell > 0 ? 'pos' : ''}">${r.canSell}</b>`;
     const calls = r.calls.map(c => `<div><span>${escHtml(c.sym)} <span class="cc-status ${c.status}">${c.status.toUpperCase()}</span></span>
         <span class="${pnlCls(c.open ? c.open.unrPL : c.real)}">${c.open ? fmtPnl(c.open.unrPL, sym) + ' / ' + fmtMoney(c.open.premiumCollected, sym) : fmtPnl(c.real, sym)}</span></div>`).join('');
-    const puts = r.puts.map(a => `<div><span>${escHtml(a.sym)} <span class="cc-status assigned">ASSIGNED</span></span><span class="${pnlCls(a.premCollected)}">${fmtPnl(a.premCollected, sym)}</span></div>`).join('');
+    const puts = r.puts.map(a => `<div><span>${escHtml(a.sym)} <span class="cc-status assigned">ASSIGNED</span></span><span class="${pnlCls(a.premCounted)}">${fmtPnl(a.premCounted, sym)}${a.sharesAssigned - a.heldShares > 1e-6 ? ` (${+a.heldShares.toFixed(2)} of ${a.sharesAssigned} sh)` : ''}</span></div>`).join('');
     html += `<div class="sc-card">
       <div class="sc-head">
         <span class="sc-sym">${escHtml(s.sym)}</span>

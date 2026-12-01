@@ -72,7 +72,7 @@
   }
   .btn-upload:hover { opacity:0.82; }
   .drop-hint { font-size:12px; color:var(--muted); max-width:420px; text-align:center; line-height:1.6; z-index:1; }
-  #error-box .error-msg {
+  #error-box .error-msg, #dash-msg .error-msg {
     background:rgba(255,71,87,0.12); border:1px solid rgba(255,71,87,0.3); color:var(--red);
     border-radius:10px; padding:12px 16px; font-size:13px; margin-top:8px; max-width:500px;
   }
@@ -473,7 +473,6 @@
   .dep-year-label { font-family:'Space Mono',monospace; font-size:12px; font-weight:700; letter-spacing:0.1em; color:var(--text); }
   .dep-year-total { font-family:'Space Mono',monospace; font-size:13px; font-weight:700; color:var(--blue); }
   .dep-year-count { font-size:11px; color:var(--muted); margin-left:8px; }
-  .dep-rows-wrap { overflow:hidden; transition:max-height 0.25s ease; }
   table.dep-table { width:100%; border-collapse:collapse; font-size:12px; }
   table.dep-table thead th { font-family:'Space Mono',monospace; font-size:9px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--border); padding:8px 16px; text-align:left; white-space:nowrap; }
   table.dep-table thead th:last-child { text-align:right; }
@@ -731,7 +730,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.21 · m14</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.22 · m15</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -740,6 +739,9 @@
       <button class="reset-btn" onclick="resetApp()">↩ New file</button>
     </div>
   </div>
+
+  <!-- Messages while the dashboard is open (the error box on the drop screen is hidden then) -->
+  <div id="dash-msg"></div>
 
   <!-- KPI STRIP -->
   <div id="kpi-grid" class="kpi-grid"></div>
@@ -858,7 +860,7 @@
     <div class="section">
       <div class="section-title" id="weekly-toggle" style="cursor:pointer;user-select:none;" onclick="toggleWeekly()">
         Expiration calendar — by friday
-        <span id="weekly-chevron" style="margin-left:6px;font-size:11px;color:var(--muted);display:inline-block;transition:transform 0.2s;">▼</span>
+        <span id="weekly-chevron" style="margin-left:6px;font-size:11px;color:var(--muted);display:inline-block;transition:transform 0.2s;transform:rotate(-90deg);">▼</span>
       </div>
       <div id="weekly-grid" style="display:none;"></div>
     </div>
@@ -2353,12 +2355,13 @@ function loadFiles(files) {
           data.stmtEnds = parsed.map(p => ({ end: p.periodEnd, nav: stmtEndNav(p.sections), name: p.name })).filter(x => x.end && x.nav !== null);
           data.navHist = navHist;
           renderDashboard(data, label);
-          if (!_fxTable) document.getElementById('error-box').innerHTML = '<div class="error-msg">⚠ tecajna_lista_usd.json nije učitan — EUR iznosi za dionice koriste jedan tečaj iz izvještaja, ne tečaj na dan kupnje/prodaje.</div>';
         } catch(err) {
+          resetApp();   // the message is on the drop screen, never leave a half-drawn dashboard over it
           document.getElementById('error-box').innerHTML = '<div class="error-msg">⚠ ' + escHtml(err.message) + '</div>';
         }
       });
     };
+    reader.onerror = () => { document.getElementById('error-box').innerHTML = '<div class="error-msg">⚠ ' + escHtml(file.name) + ' could not be read.</div>'; };
     reader.readAsText(file);
   });
 }
@@ -2366,11 +2369,38 @@ function loadFiles(files) {
 // ═══════════════════════════════════════════════════════════════════
 // RENDER DASHBOARD
 // ═══════════════════════════════════════════════════════════════════
+// Runs one part of the dashboard; a failure is listed in #dash-msg instead of stopping the rest.
+let _renderFailed = [];
+function safeRender(name, fn) {
+  try { fn(); } catch (e) { console.error(name + ' error:', e); _renderFailed.push(name); }
+}
+function renderDashMsg() {
+  const msgs = [];
+  if (!_fxTable) msgs.push('tecajna_lista_usd.json could not be loaded: EUR amounts of stocks use the single statement rate instead of the rate on each purchase / sale day.');
+  if (typeof Chart === 'undefined') msgs.push('The chart library (Chart.js) could not be loaded, so charts are missing. Check the connection and reload the page.');
+  else if (_renderFailed.length) msgs.push('Some parts could not be shown: ' + [...new Set(_renderFailed)].join(', ') + '.');
+  document.getElementById('dash-msg').innerHTML = msgs.map(m => '<div class="error-msg">⚠ ' + escHtml(m) + '</div>').join('');
+}
+
 let _chartOpt = null, _chartStock = null, _chartExp = null, _chartExpTotal = null, _chartNavGrowth = null;
+
+// Warning when the statement is older than usual. IBKR statements always end on an earlier day, so up to one
+// missing working day (e.g. Friday's statement on Monday) is normal and shows nothing.
+function stmtAgeHtml(period, today = new Date()) {
+  const end = new Date(String(period || '').split(' - ').pop().trim());
+  if (isNaN(end)) return '';
+  const d = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const days = Math.round((t - d) / 86400000);
+  let work = 0;
+  for (d.setDate(d.getDate() + 1); d <= t && work < 2; d.setDate(d.getDate() + 1)) if (d.getDay() % 6) work++;
+  return work < 2 ? '' : `<span style="color:var(--yellow)" title="Open positions, prices and NAV are as of the end of the statement; days left are counted from today">⚠ Statement is ${days} days old</span>`;
+}
 
 function renderDashboard(data, fileName, keepView) {
   DISP_RATE = data.eurUsdRate > 0 ? data.eurUsdRate : 1.10;
   window._lastRender = { data, fileName };
+  _renderFailed = [];
   syncDispToggle(); applyUnitLabels();
   document.getElementById('drop-screen').style.display = 'none';
   document.getElementById('dashboard').style.display   = 'block';
@@ -2380,6 +2410,7 @@ function renderDashboard(data, fileName, keepView) {
   document.getElementById('header-meta').innerHTML = [
     data.acctName ? `<span>${escHtml(data.acctName)} · ${escHtml(data.acctId)}</span>` : '',
     data.period   ? `<span>${escHtml(data.period)}</span>` : '',
+    stmtAgeHtml(data.period),
     data.generated? `<span>Generated ${escHtml(data.generated.split(',')[0])}</span>` : ''
   ].filter(Boolean).join('');
 
@@ -2436,23 +2467,23 @@ function renderDashboard(data, fileName, keepView) {
   ).join('');
 
   // ── NAV FLOW ──
-  renderNavFlow(data);
-  renderNavGrowthChart(data);
+  safeRender('NAV flow', () => renderNavFlow(data));
+  safeRender('Portfolio growth chart', () => renderNavGrowthChart(data));
 
   // ── OPEN OPTIONS TABLE ──
-  renderOpenTable(data.openPositions);
-  renderOpenCards(data.openPositions);
-  renderAssignedTable(data.assignedPositions);
+  safeRender('Open options table', () => renderOpenTable(data.openPositions));
+  safeRender('Open options cards', () => renderOpenCards(data.openPositions));
+  safeRender('Assigned options', () => renderAssignedTable(data.assignedPositions));
 
   // ── OPEN PIE ──
   const openByTicker = {};
   data.openPositions.forEach(p => { openByTicker[p.ticker] = (openByTicker[p.ticker]||0) + p.premiumCollected; });
-  renderPremiumByTickerChart(openByTicker);
-  renderExpiryDatePie(data.openPositions);
+  safeRender('Premium by ticker', () => renderPremiumByTickerChart(openByTicker));
+  safeRender('Expiry chart', () => renderExpiryDatePie(data.openPositions));
 
   // ── MONTHLY & WEEKLY ──
-  renderMonthlyPremium(data.openPositions);
-  renderWeeklyCalendar(data.openPositions);
+  safeRender('Monthly premium', () => renderMonthlyPremium(data.openPositions));
+  safeRender('Expiration calendar', () => renderWeeklyCalendar(data.openPositions));
 
   // ── CLOSED P&L MATRIX ──
   const tickerMap = {}, monthSet = {};
@@ -2468,9 +2499,11 @@ function renderDashboard(data, fileName, keepView) {
   window._matrixTickerMap = tickerMap;
   window._matrixMonthSet  = monthSet;
   const allYears = [...new Set(Object.keys(monthSet).map(k=>k.slice(0,4)))].sort().reverse();
+  const prevYear = keepView ? document.getElementById('matrix-year-filter').value : 'all';
   const yearSel = document.getElementById('matrix-year-filter');
   yearSel.innerHTML = '<option value="all">All years</option>' + allYears.map(y=>`<option value="${y}">${y}</option>`).join('');
-  renderMatrix('all');
+  yearSel.value = allYears.includes(prevYear) ? prevYear : 'all';
+  safeRender('Closed P&L matrix', () => renderMatrix(yearSel.value));
 
   // ── CLOSED STAT BADGES ──
   const statRow = document.getElementById('closed-stat-row');
@@ -2492,7 +2525,7 @@ function renderDashboard(data, fileName, keepView) {
   }
 
   // ── CLOSED OPTIONS DETAIL TABLE ──
-  buildClosedDetailRows(data.tradesBySym);
+  safeRender('Closed options detail', () => buildClosedDetailRows(data.tradesBySym));
 
   // ── CLOSED PIE CHARTS ──
   const netTickerMap = {};
@@ -2504,33 +2537,34 @@ function renderDashboard(data, fileName, keepView) {
     .map(([ticker, value]) => ({ label: ticker, value: toDisp(value, 'USD') }))   // USD -> display currency
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   window._plTreemapData = treemapData;
-  renderTreemap('pl-treemap', treemapData);
-  renderPLByTickerTable(treemapData);
+  safeRender('P&L treemap', () => renderTreemap('pl-treemap', treemapData));
+  safeRender('P&L by ticker', () => renderPLByTickerTable(treemapData));
 
   // ── STOCKS TABLE ──
-  renderStocksTable(data);
+  safeRender('Stocks', () => renderStocksTable(data));
 
   // ── STOCKS & COVERED CALLS (informational view, no effect on any P&L figure) ──
-  try { renderCoveredCalls(data); } catch(e) { console.error('renderCoveredCalls error:', e); }
-  try { renderCoveredCallCards(data); } catch(e) { console.error('renderCoveredCallCards error:', e); }
+  safeRender('Stocks & CC', () => renderCoveredCalls(data));
+  safeRender('Stocks & CC cards', () => renderCoveredCallCards(data));
 
   // ── CASH & INCOME ──
-  renderCashIncome(data);
+  safeRender('Cash & Income', () => renderCashIncome(data));
 
   // ── DEPOSITS & WITHDRAWALS ──
-  renderDeposits(data);
+  safeRender('Deposits', () => renderDeposits(data));
 
   // ── CHARTS ──
-  try { renderCharts(data); } catch(e) { console.error('renderCharts error:', e); }
+  safeRender('Charts', () => renderCharts(data));
 
   // ── PORTFOLIO PIE CHARTS ──
-  try { renderPortfolioPies(data); } catch(e) { console.error('renderPortfolioPies error:', e); }
+  safeRender('Allocation', () => renderPortfolioPies(data));
 
   // Apply i18n for current language
-  applyUAI18n();
+  safeRender('Projection', () => applyUAI18n());
 
-  // Init projection tab with live data
-  projInitFromData(data);
+  // Init projection tab with live data (a currency switch keeps the user's own settings)
+  if (!keepView) safeRender('Projection', () => projInitFromData(data));
+  renderDashMsg();
 
   if (!keepView) window.scrollTo(0,0);
 }
@@ -3136,11 +3170,11 @@ function renderDetailCards(rows) {
         <span><span class="status-pill ${r.status.toLowerCase()}">${r.status}</span> <span class="${pnlCls(r.profit)}">${pct(r.profitPct)}</span></span></div>
       <details class="sc-more"><summary>Details</summary>
         <div class="sc-grid">
-          <span>Contract</span><span>${escHtml(r.sym)}</span>
+          <span>Contract</span><span>${escHtml(r.sym)}${r.isLong ? ' (long)' : ''}</span>
           <span>Premium collected</span><span class="pos">${dPnl(r.premium, 'USD')}</span>
           <span>Paid to close</span><span class="${r.buyback>0?'neg':''}">${r.buyback>0 ? dPnl(-Math.abs(r.buyback), 'USD') : '—'}</span>
-          <span>Open fee</span><span class="neg">${r.openFee!==0 ? dPnl(-Math.abs(r.openFee), 'USD') : '—'}</span>
-          <span>Close fee</span><span class="neg">${r.closeFee!==0 ? dPnl(-Math.abs(r.closeFee), 'USD') : '—'}</span>
+          <span>Open fee</span><span class="${pnlCls(r.openFee)}">${dPnl(r.openFee, 'USD')}</span>
+          <span>Close fee</span><span class="${pnlCls(r.closeFee)}">${dPnl(r.closeFee, 'USD')}</span>
         </div>
       </details>
     </div>`;
@@ -3150,7 +3184,7 @@ function renderDetailCards(rows) {
   const fees = rows.reduce((s,r)=>s+r.openFee+r.closeFee,0);
   html += `<div class="oc-card oc-total">
     <div class="oc-head"><span class="oc-title"><strong>TOTAL · ${rows.length} trades</strong></span><span class="${pnlCls(totalProfit)}" style="font-family:'Space Mono',monospace;font-weight:700;">${dPnl(totalProfit, 'USD')}</span></div>
-    <div class="oc-meta"><span>Premium <b>${dPnl(totalPremium, 'USD')}</b></span><span>Fees <b>${dPnl(-Math.abs(fees), 'USD')}</b></span><span>Avg <b>${pct(totalPremium > 0 ? totalProfit / totalPremium * 100 : null)}</b></span></div>
+    <div class="oc-meta"><span>Premium <b>${dPnl(totalPremium, 'USD')}</b></span><span>Fees <b>${dPnl(fees, 'USD')}</b></span><span>Avg <b>${pct(totalPremium > 0 ? totalProfit / totalPremium * 100 : null)}</b></span></div>
   </div>`;
   box.innerHTML = html;
 }
@@ -3254,6 +3288,9 @@ function renderOpenCards(openPositions) {
   };
   const pct = (v, d) => (v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%';
   const keptOf = p => p.premiumCollected > 0 ? ((p.premiumCollected - p.currentValue) / p.premiumCollected) * 100 : null;
+  // same rules as the table: closing a bought option brings money in; % kept only for sold options
+  const ctc = p => p.isLong ? -p.currentValue : p.currentValue;
+  const keptSum = list => { const sold = list.filter(p => !p.isLong), prem = sold.reduce((s,p)=>s+p.premiumCollected,0); return prem > 0 ? (prem - sold.reduce((s,p)=>s+p.currentValue,0)) / prem * 100 : null; };
   const keptCls = k => k >= 75 ? 'high' : k >= 40 ? 'mid' : k >= 0 ? 'low' : 'neg';
   const sorted = [...openPositions].sort((a,b) => a.expiry - b.expiry);
   const groups = [];
@@ -3265,8 +3302,7 @@ function renderOpenCards(openPositions) {
   let html = '';
   for (const g of groups) {
     const gPrem = g.items.reduce((s,p)=>s+p.premiumCollected,0);
-    const gCtC  = g.items.reduce((s,p)=>s+p.currentValue,0);
-    const gKept = gPrem > 0 ? ((gPrem - gCtC) / gPrem) * 100 : null;
+    const gKept = keptSum(g.items);
     html += `<div class="oc-group"><span>${g.name} (${g.items.length})</span><span class="oc-group-sum">premium ${fmtPrem(gPrem)}${gKept !== null ? ' · ' + pct(gKept, 0) + ' kept' : ''}</span></div>`;
     for (const p of g.items) {
       const dl = daysLeft(new Date(p.expiry));
@@ -3290,19 +3326,19 @@ function renderOpenCards(openPositions) {
             <span class="oc-title"><span class="type-badge ${p.type}">${p.type}</span><strong>${escHtml(p.ticker)}</strong><span class="oc-strike">${fmtNative(p.strike, '$', p.strike%1===0?0:2)} ×${p.qty}</span></span>
             <span class="oc-right"><span class="${p.unrPL>0?'unr-pos':p.unrPL<0?'unr-neg':'unr-neu'}">${dPnl(p.unrPL, 'USD')}${kept !== null ? `<span class="oc-kept-inline"> (${pct(kept, 1)})</span>` : ''}</span><span class="oc-chev"></span></span>
           </div>
-          <div class="oc-sub oc-line2"><span>${fmtDate(p.expiry)} · ${dl < 0 ? Math.abs(dl) + 'd ago' : dl === 0 ? 'today' : dl + 'd left'}${flag}</span><span>close <b>${dMoney(p.currentValue, 'USD')}</b></span></div>
+          <div class="oc-sub oc-line2"><span>${fmtDate(p.expiry)} · ${dl < 0 ? Math.abs(dl) + 'd ago' : dl === 0 ? 'today' : dl + 'd left'}${flag}</span><span>close <b>${dMoney(ctc(p), 'USD')}</b></span></div>
         </summary>
         <div class="oc-body">
           ${kept === null
             ? `<div class="oc-barlbl"><span>Bought option (debit) · no premium to keep</span></div>`
             : `<div class="oc-bar">${fill}</div><div class="oc-barlbl"><span>${pct(kept, 1)} kept</span><span>target 80%</span></div>`}
           ${badges.length ? `<div class="oc-badges">${badges.join('')}</div>` : ''}
-          <div class="oc-meta"><span>Premium <b>${fmtPrem(p.premiumCollected)}</b></span><span>To close <b>${dMoney(p.currentValue, 'USD')}</b></span></div>
+          <div class="oc-meta"><span>Premium <b>${fmtPrem(p.premiumCollected)}</b></span><span>To close <b>${dMoney(ctc(p), 'USD')}</b></span></div>
           <div class="sc-grid">
             <span>Qty</span><span>${p.qty}</span>
             <span>Premium / share</span><span>${fmtPnl(perShare, '$')}</span>
             <span>80% buyback price</span><span>${kept === null ? '—' : fmtNative(target, '$') + '/sh'}</span>
-            <span>Cost to close</span><span>${dMoney(p.currentValue, 'USD')}</span>
+            <span>Cost to close</span><span>${dMoney(ctc(p), 'USD')}</span>
             <span>Unrealized P&amp;L</span><span class="${pnlCls(p.unrPL)}">${dPnl(p.unrPL, 'USD')}</span>
             <span>Exposure</span><span>${p.exposure !== null ? fmtK(p.exposure) : '—'}</span>
           </div>
@@ -3314,8 +3350,8 @@ function renderOpenCards(openPositions) {
   const totPrem  = openPositions.reduce((s,p)=>s+p.premiumCollected,0);
   const totUnrPL = openPositions.reduce((s,p)=>s+p.unrPL,0);
   const totExp   = openPositions.filter(p=>p.type==='P').reduce((s,p)=>s+(p.exposure||0),0);
-  const totCtC   = openPositions.reduce((s,p)=>s+p.currentValue,0);
-  const totKept  = totPrem > 0 ? ((totPrem - totCtC) / totPrem) * 100 : null;
+  const totCtC   = openPositions.reduce((s,p)=>s+ctc(p),0);
+  const totKept  = keptSum(openPositions);
   const expPct = expNavPct(totExp, window._lastRender && window._lastRender.data.navEnd);
   html += `<div class="oc-card oc-total">
     <div class="oc-head"><span class="oc-title"><strong>TOTAL · ${openPositions.length}</strong></span><span class="${totUnrPL>0?'unr-pos':totUnrPL<0?'unr-neg':'unr-neu'}">${dPnl(totUnrPL, 'USD')}</span></div>
@@ -4087,7 +4123,7 @@ function renderCoveredCallCards(data) {
                  : r.maxContracts === 0 ? '<b>0</b> (&lt; 100 sh)' : `<b class="${r.canSell > 0 ? 'pos' : ''}">${r.canSell}</b>`;
     const calls = r.calls.map(c => `<div><span>${escHtml(c.sym)} <span class="cc-status ${c.status}">${c.status.toUpperCase()}</span></span>
         <span class="${pnlCls(c.open ? c.open.unrPL : c.real)}">${c.open ? fmtPnl(c.open.unrPL, sym) + ' / ' + fmtMoney(c.open.premiumCollected, sym) : fmtPnl(c.real, sym)}</span></div>`).join('');
-    const puts = r.puts.map(a => `<div><span>${escHtml(a.sym)} <span class="cc-status assigned">ASSIGNED</span></span><span class="${pnlCls(a.premCollected)}">${fmtPnl(a.premCollected, sym)}</span></div>`).join('');
+    const puts = r.puts.map(a => `<div><span>${escHtml(a.sym)} <span class="cc-status assigned">ASSIGNED</span></span><span class="${pnlCls(a.premCounted)}">${fmtPnl(a.premCounted, sym)}${a.sharesAssigned - a.heldShares > 1e-6 ? ` (${+a.heldShares.toFixed(2)} of ${a.sharesAssigned} sh)` : ''}</span></div>`).join('');
     html += `<div class="sc-card">
       <div class="sc-head">
         <span class="sc-sym">${escHtml(s.sym)}</span>
@@ -4361,18 +4397,14 @@ function renderDeposits(data) {
     let isOpen = true;
     header.addEventListener('click', () => {
       isOpen = !isOpen;
-      rowsWrap.style.maxHeight = isOpen ? rowsWrap.scrollHeight + 'px' : '0';
-      rowsWrap.style.overflow = isOpen ? 'visible' : 'hidden';
+      rowsWrap.style.display = isOpen ? '' : 'none';   // no measured height: the tab may be hidden while rendering
       header.querySelector('.dep-chevron').style.transform = isOpen ? '' : 'rotate(-90deg)';
     });
-    rowsWrap.style.maxHeight = rowsWrap.scrollHeight + 'px';
 
     group.appendChild(header);
     group.appendChild(rowsWrap);
     timeline.appendChild(group);
 
-    // Trigger height after DOM append
-    setTimeout(() => { rowsWrap.style.maxHeight = isOpen ? rowsWrap.scrollHeight + 'px' : '0'; }, 0);
   });
 }
 
@@ -4956,7 +4988,7 @@ function renderCharts(data) {
     });
     legendEl.appendChild(legDiv);
 
-  })(); } catch(e) { console.error('Exposure chart error:', e); }
+  })(); } catch(e) { console.error('Exposure chart error:', e); _renderFailed.push('Exposure chart'); }
 
   // ── TOTAL EXPOSURE TILL NOW (running cumulative sum of all exposure ever opened) ──
   try { (function() {
@@ -5057,7 +5089,7 @@ function renderCharts(data) {
         }
       }
     });
-  })(); } catch(e) { console.error('Total exposure chart error:', e); }
+  })(); } catch(e) { console.error('Total exposure chart error:', e); _renderFailed.push('Total exposure chart'); }
 }
 // ═══════════════════════════════════════════════════════════════════
 // ALLOCATION BARS (100% stacked bar + table) — Portfolio Allocation, Cash Earned by Source
@@ -5543,12 +5575,15 @@ window.addEventListener('resize', () => {
   }, 150);
 });
 
-function toggleTheme() {
-  const isLight = document.body.classList.toggle('light');
+function applyTheme(isLight) {
+  document.body.classList.toggle('light', isLight);
   document.querySelector('.theme-btn').textContent = isLight ? '🌙 Dark' : '☀ Light';
-  document.querySelectorAll('.pie-canvas-wrap canvas').forEach(c=>{ if(c._redraw) c._redraw(); });
+  // Drawn with fixed colours, so they have to be drawn again.
+  const r = window._lastRender;
+  if (r) safeRender('Portfolio growth chart', () => renderNavGrowthChart(r.data));
   if (window._plTreemapData) renderTreemap('pl-treemap', window._plTreemapData);
 }
+function toggleTheme() { applyTheme(!document.body.classList.contains('light')); }
 
 // ── HUB INTEGRATION ──
 
@@ -5734,7 +5769,7 @@ function applyUAI18n() {
 
 window.addEventListener('message', function(ev) {
   if (!ev.data) return;
-  if (ev.data.type==='hub-theme') { document.body.classList.toggle('light', ev.data.theme==='light'); document.querySelectorAll('.pie-canvas-wrap canvas').forEach(c=>{if(c._redraw)c._redraw();}); }
+  if (ev.data.type==='hub-theme') applyTheme(ev.data.theme==='light');
   if (ev.data.type==='hub-lang')  { window._hubLang = ev.data.lang; applyUAI18n(); }
 });
 (function() {

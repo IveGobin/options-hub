@@ -104,6 +104,8 @@ Run the app with both statements loaded (2025 + 2026) and check:
 - Renamed symbols after corporate actions (§4).
 - Multi-leg positions (spreads, synthetics): use the signed premium (`premiumCollected`, long = debit = negative).
 - Several loaded statements: SubTotal rows per file must be **summed**, not overwritten.
+- The mobile cards (`make_mobile_preview.py`) have their own totals / fees / % kept code: when a table's calculation
+  changes, change the cards too and check their TOTAL against the table.
 - After changing the main HTML, regenerate the mobile preview (`python make_mobile_preview.py`), see CLAUDE.md.
 
 ## 8. Stocks & CC tab (informational view, not P&L)
@@ -127,6 +129,9 @@ the strike (§2, §5) and every premium stays realized option P&L.
 - Invariant: loading or changing this tab does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-01 (v2.22): no P&L change in the main file. Mobile cards caught up with v2.20 / v2.21 (signed fees, cost to
+  close and % kept with bought options, put premium of shares still held).
 
 - 2026-12-01 (v2.21): realized option P/L is booked in the month of each closing trade instead of the month of the
   last one (§3). Totals and win rate unchanged; 2026: Jun 3,257.27, Jul 1,043.66, Aug 3,960.38, Sep 4,023.81
