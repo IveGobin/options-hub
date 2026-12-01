@@ -129,6 +129,8 @@
   .kpi-value.neutral { color:var(--text); }
   .kpi-value.blue    { color:var(--blue); }
   .kpi-value.amber   { color:var(--amber); }
+  .nav-pill { display:inline-block; padding:3px 8px; border-radius:6px; font-family:'Space Mono',monospace; font-size:11px; font-weight:700; line-height:1.2; white-space:nowrap; }
+  .kpi-sub .nav-pill { margin-top:4px; }
   .kpi-sub { font-size:11px; color:var(--muted); margin-top:4px; }
 
   /* ── NAV TAB STRIP ── */
@@ -729,7 +731,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.16 · m10</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.18 · m12</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -1275,6 +1277,21 @@ function dCompact(v, from) { const n = Math.abs(toDisp(v, from)); return dispSym
 // Legacy wrappers: source currency is implied by the name (fmt/fmtK/fmtAbs/fmtPrem: USD amounts; fmtEur: EUR amounts)
 function fmt(val) { return num(val) === 0 ? '—' : dMoney(val, 'USD'); }
 function fmtEur(val) { return dMoney(val, 'EUR'); }
+// Put exposure (USD) as % of NAV (EUR), as a coloured pill (HTML), e.g. "123.4% NAV"; '' when NAV is missing or not positive.
+function expNavPct(expUSD, navEUR) {
+  const nav = toDisp(navEUR, 'EUR');
+  return nav > 0 ? navPill(toDisp(expUSD, 'USD') / nav * 100) : '';
+}
+// Coloured pill: green up to 80%, yellow up to 120%, then orange-red to dark red (darkest from 250%).
+// The shade moves gradually inside each zone.
+function navPill(p) {
+  const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+  let h, l = 50, txt = '#0f1117';
+  if (p <= 80)       h = lerp(145, 105, p / 80);
+  else if (p <= 120) h = lerp(56, 38, (p - 80) / 40);
+  else { const t = (p - 120) / 130; h = lerp(14, 0, t); l = lerp(46, 32, t); txt = '#fff'; }
+  return `<span class="nav-pill" style="background:hsl(${h.toFixed(0)},85%,${l.toFixed(0)}%);color:${txt}">${p.toFixed(1)}% NAV</span>`;
+}
 function fmtK(val)   { return dCompact(val, 'USD'); }
 function fmtAbs(val) { return dCompact(val, 'USD'); }
 function fmtSign(val,ccy) { return dPnl(val, symCcy(ccy || '€')); }
@@ -2311,7 +2328,7 @@ function renderDashboard(data, fileName, keepView) {
     { label:'Realized options', value:fmtPnl(toDisp(data.closedNet, 'USD'), dispSym()), cls:pnlCls(data.closedNet), bar:data.closedNet>=0?'green':'red' },
     { label:'Unrealized P&L (options + stocks)', value:fmtPnl(unrAll, dispSym()), cls:pnlCls(unrAll), bar:unrAll>=0?'green':'red' },
     { label:'Premium at risk',  value:fmt(data.openPremiumCollected), cls:data.openPremiumCollected<0?'neg':'neutral', bar:data.openPremiumCollected<0?'red':'accent' },
-    { label:'Put exposure',     value:fmtK(data.totalExposure), cls:'neutral', bar:'yellow' },
+    { label:'Put exposure',     value:fmtK(data.totalExposure), sub:expNavPct(data.totalExposure, data.navEnd), cls:'neutral', bar:'yellow' },
     { label:'Stock P&L (realized + unrealized)', value:fmtPnl(stockFig.total, dispSym()), cls:pnlCls(stockFig.total), bar:stockFig.total>=0?'green':'red' },
     { label:'Cash (EUR+USD equiv.)', value:dMoney(data.totalCashEUR, 'EUR', 0), cls:'neutral', bar:'blue' },
     { label:'Win rate',         value:(data.closedWinRate||0)+'%', cls:data.closedWinRate>=50?'pos':'neg', bar:data.closedWinRate>=50?'green':'red' },
@@ -2319,7 +2336,7 @@ function renderDashboard(data, fileName, keepView) {
   kpis.forEach(k => {
     const card = document.createElement('div');
     card.className = `kpi-card ${k.bar}`;
-    card.innerHTML = `<div class="kpi-label">${k.label}</div><div class="kpi-value ${k.cls}">${k.value}</div>`;
+    card.innerHTML = `<div class="kpi-label">${k.label}</div><div class="kpi-value ${k.cls}">${k.value}</div>${k.sub ? `<div class="kpi-sub">${k.sub}</div>` : ''}`;
     kpiGrid.appendChild(card);
   });
 
@@ -3229,11 +3246,12 @@ function renderOpenCards(openPositions) {
   const totExp   = openPositions.filter(p=>p.type==='P').reduce((s,p)=>s+(p.exposure||0),0);
   const totCtC   = openPositions.reduce((s,p)=>s+p.currentValue,0);
   const totKept  = totPrem > 0 ? ((totPrem - totCtC) / totPrem) * 100 : null;
+  const expPct = expNavPct(totExp, window._lastRender && window._lastRender.data.navEnd);
   html += `<div class="oc-card oc-total">
     <div class="oc-head"><span class="oc-title"><strong>TOTAL · ${openPositions.length}</strong></span><span class="${totUnrPL>0?'unr-pos':totUnrPL<0?'unr-neg':'unr-neu'}">${dPnl(totUnrPL, 'USD')}</span></div>
     ${totKept !== null ? `<div class="oc-bar"><div class="oc-fill ${keptCls(totKept)}" style="width:${Math.max(0, Math.min(100, totKept)).toFixed(1)}%"></div><div class="oc-target" style="left:80%"></div></div>
     <div class="oc-barlbl"><span>${pct(totKept, 1)} kept</span><span>target 80%</span></div>` : ''}
-    <div class="oc-meta"><span>Premium <b>${fmtPrem(totPrem)}</b></span><span>To close <b>${dMoney(totCtC, 'USD')}</b></span><span>Put exposure <b>${fmtK(totExp)}</b></span></div>
+    <div class="oc-meta"><span>Premium <b>${fmtPrem(totPrem)}</b></span><span>To close <b>${dMoney(totCtC, 'USD')}</b></span><span>Put exposure <b>${fmtK(totExp)}${expPct ? ` ${expPct}` : ''}</b></span></div>
   </div>`;
   box.innerHTML = html;
 }

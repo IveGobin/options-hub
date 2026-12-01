@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 # Preview iteration, shown after the original's version (e.g. "v2.6 · m5"). Bump on every change to this script.
-PREVIEW_VERSION = 10
+PREVIEW_VERSION = 12
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'IBKR Unified Analyzer.html'
@@ -293,11 +293,12 @@ function renderOpenCards(openPositions) {
   const totExp   = openPositions.filter(p=>p.type==='P').reduce((s,p)=>s+(p.exposure||0),0);
   const totCtC   = openPositions.reduce((s,p)=>s+p.currentValue,0);
   const totKept  = totPrem > 0 ? ((totPrem - totCtC) / totPrem) * 100 : null;
+  const expPct = expNavPct(totExp, window._lastRender && window._lastRender.data.navEnd);
   html += `<div class="oc-card oc-total">
     <div class="oc-head"><span class="oc-title"><strong>TOTAL · ${openPositions.length}</strong></span><span class="${totUnrPL>0?'unr-pos':totUnrPL<0?'unr-neg':'unr-neu'}">${dPnl(totUnrPL, 'USD')}</span></div>
     ${totKept !== null ? `<div class="oc-bar"><div class="oc-fill ${keptCls(totKept)}" style="width:${Math.max(0, Math.min(100, totKept)).toFixed(1)}%"></div><div class="oc-target" style="left:80%"></div></div>
     <div class="oc-barlbl"><span>${pct(totKept, 1)} kept</span><span>target 80%</span></div>` : ''}
-    <div class="oc-meta"><span>Premium <b>${fmtPrem(totPrem)}</b></span><span>To close <b>${dMoney(totCtC, 'USD')}</b></span><span>Put exposure <b>${fmtK(totExp)}</b></span></div>
+    <div class="oc-meta"><span>Premium <b>${fmtPrem(totPrem)}</b></span><span>To close <b>${dMoney(totCtC, 'USD')}</b></span><span>Put exposure <b>${fmtK(totExp)}${expPct ? ` ${expPct}` : ''}</b></span></div>
   </div>`;
   box.innerHTML = html;
 }
