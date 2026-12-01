@@ -25,7 +25,7 @@ update this file (incl. the changelog) in the same change.**
 - Formula, per option symbol:
   `realPL = Σ SubTotal Realized P/L + Σ Basis of the symbol's A / Ex rows` (Basis is signed:
   + credit kept on a short option, − debit paid on a long option that is exercised).
-- Month of realization = date of the assignment (last closing trade, see §3).
+- Month of realization = date of the assignment (each closing trade, see §3).
 - Examples (2026 statement):
   - `EOSE 16OCT26 3.5 P`: sold for $122 − $5.39 commission, assigned 2026-10-12 → realized **+$116.61** in Oct '26; 500 EOSE shares at **$3.50**.
   - `NFLX 17JUL26 75 P`: SubTotal −1,167.63 + assigned premium 88.30 → **−$1,079.34**.
@@ -48,10 +48,13 @@ update this file (incl. the changelog) in the same change.**
 
 ## 3. Month attribution
 
-- Closed option: month of `lastCloseDate` = last trade with code `C`, `Ep`, `A`, `Ex` or non-zero realized P/L
-  (not simply the last trade — a symbol can be reopened after being closed).
+- Realized P/L is booked in the month of **each closing trade** (`optRealByMonth`: Realized P/L of the trade row
+  + `Basis` of `A` / `Ex` rows). An option closed in several months is split between them. The split always adds
+  up to `realPL`; what the trade rows do not explain goes to the month of `lastCloseDate` = last trade with code
+  `C`, `Ep`, `A`, `Ex` or non-zero realized P/L (not simply the last trade — a symbol can be reopened).
+- Win rate still counts each contract symbol once, whatever the number of months.
 - Open option: its premium goes into the **expiry month** as open premium (hatched bar).
-- Partially closed open option: realized part (`realPL`) in the month it was realized; the open part in the expiry month.
+- Partially closed open option: realized part in the month of each closing trade; the open part in the expiry month.
 
 ## 4. Open vs. closed, symbol aliases
 
@@ -114,7 +117,9 @@ the strike (§2, §5) and every premium stays realized option P&L.
 - CC premium realized = `optRealPL(sym)` of short calls on the ticker (first trade is a sell), closed /
   expired / assigned on or after the lot start. Still-open calls count only their realized part, and only
   when IBKR reports a SubTotal (never `proceeds + comm`, which would be the open premium). Bought calls are excluded.
-- Put premium = `premCollected` of short puts assigned into the lot (`assignedPositions`, date ≥ lot start).
+- Put premium = `premCollected` of short puts assigned into the lot (`assignedPositions`, date ≥ lot start),
+  only for the assigned shares still held: × (remaining shares of the assigned FIFO lots / shares assigned).
+  CC premium is not prorated (a call is not tied to particular shares).
   Skipped when the avg cost comes from IBKR's basis (`mismatch` / `eurBase`), which already contains it.
 - Adjusted avg = avg cost − (CC premium realized + put premium) / shares.
 - Open CC: from `Open Positions` (short calls): premium, current value ("left to capture"), unrealized P/L ("captured so far").
@@ -122,6 +127,10 @@ the strike (§2, §5) and every premium stays realized option P&L.
 - Invariant: loading or changing this tab does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-01 (v2.21): realized option P/L is booked in the month of each closing trade instead of the month of the
+  last one (§3). Totals and win rate unchanged; 2026: Jun 3,257.27, Jul 1,043.66, Aug 3,960.38, Sep 4,023.81
+  ($158.54 moves from Q3 to Q2). Stocks & CC: put premium only for assigned shares still held (§8).
 
 - 2026-12-01 (v2.20): NAV reconciliation no longer counts commissions twice and includes earlier years' Forex P&L;
   MtM breakdown from the MtM section (§5a); detail table with signed commissions and long round trips; income from

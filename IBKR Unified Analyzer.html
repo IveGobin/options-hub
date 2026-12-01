@@ -604,7 +604,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.20</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.21</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -871,7 +871,7 @@
           <thead><tr>
             <th>Symbol</th><th>Shares</th><th title="FIFO cost of the shares you still hold; assigned shares at the strike">Avg cost</th><th>Last price</th>
             <th title="Realized premium of short calls on this stock since the current position was opened (closed, expired or assigned calls, plus realized part of partly closed ones)">CC premium realized</th>
-            <th title="Premium of short puts assigned into the current position (wheel)">Put premium (assigned)</th>
+            <th title="Premium of short puts assigned into the current position (wheel), only for the assigned shares you still hold (FIFO)">Put premium (assigned)</th>
             <th title="Avg cost − (CC premium realized + assigned put premium) / shares">Adjusted avg</th>
             <th>Reduction</th>
             <th>Open CC</th>
@@ -1445,6 +1445,9 @@ function processIBKR(sections) {
     // realized P/L 0 on this row; the premium is in this row's Basis column (signed: + credit kept
     // on a short option, − debit paid on a long one). This app books it as realized OPTION P/L.
     if (_codes.includes('A') || _codes.includes('Ex')) optTradeMap[sym].assignBasis = (optTradeMap[sym].assignBasis||0) + num(r[itBasis]);
+    // Realized P/L by month of the closing trade (assigned / exercised premium included, as in realPL).
+    const _real = num(r[itRealPL]) + (_codes.includes('A') || _codes.includes('Ex') ? num(r[itBasis]) : 0);
+    if (d && _real) { const bm = optTradeMap[sym].byMonth || (optTradeMap[sym].byMonth = {}); bm[d.substring(0,7)] = (bm[d.substring(0,7)]||0) + _real; }
     optTradeMap[sym].netQty += num(r[itQty]);
     optTradeMap[sym]._trades.push({ d, qty: num(r[itQty]) });
   }
@@ -1510,6 +1513,20 @@ function processIBKR(sections) {
     const t = optTradeMap[sym];
     t.realPL = t.hasSub ? (t.subRealPL||0) + (t.assignBasis||0) : (t.proceeds + t.comm);
   }
+  // realPL split by month ('YYYY-MM' → amount). Always adds up to realPL: what the trade rows do not explain
+  // goes to the month of the last closing trade (else last trade, else expiry).
+  const optRealByMonth = sym => {
+    const t = optTradeMap[(sym||'').trim()];
+    if (!t) return {};
+    const out = Object.assign({}, t.hasSub ? t.byMonth : {});
+    const rest = t.realPL - Object.values(out).reduce((a,v)=>a+v, 0);
+    if (Math.abs(rest) > 1e-9) {
+      const parsed = parseOptSym(sym), cd = t.lastCloseDate || t.lastDate;
+      const key = cd ? cd.substring(0,7) : parsed ? `${parsed.expiry.getFullYear()}-${String(parsed.expiry.getMonth()+1).padStart(2,'0')}` : '0000-00';
+      out[key] = (out[key]||0) + rest;
+    }
+    return out;
+  };
   const optRealPL = sym => { const t = optTradeMap[(sym||'').trim()]; return t ? t.realPL : null; };
   for (const o of optionsRU) { const v = optRealPL(o.sym); o.tradePL = v !== null ? +v.toFixed(2) : o.realTotal; }
 
@@ -1609,23 +1626,15 @@ function processIBKR(sections) {
     if (!parsed) continue;
     const symTrades = (tradesBySym[sym]||[]).slice().sort((a,b)=>a.date-b.date);
     const lastTrade = symTrades[symTrades.length-1];
-    // Use the last CLOSING trade date (code 'C'/'Ep' or nonzero realized P/L), not simply
-    // the last trade on this symbol — a symbol can be reopened after being fully closed
-    // (e.g. sold again after expiry/buyback), and that new opening trade must not steal
-    // credit for P/L that was already realized in an earlier month.
+    // closeDate = last CLOSING trade, not simply the last trade (a symbol can be reopened after being closed).
+    // The P/L itself is booked per closing trade (byMonth).
     const tradeInfo = optTradeMap[sym];
     // lastCloseDate is stored as a 'YYYY-MM-DD' string (see optTradeMap build step above),
     // not a Date object like lastTrade.date — must be parsed before calling Date methods on it.
     const closeDate = (tradeInfo && tradeInfo.lastCloseDate) ? new Date(tradeInfo.lastCloseDate + 'T00:00:00')
                        : (lastTrade ? lastTrade.date : parsed.expiry);
-    let monthKey='0000-00', monthLabel='—';
-    if (closeDate) {
-      const y=closeDate.getFullYear(), m=closeDate.getMonth();
-      monthKey   = `${y}-${String(m+1).padStart(2,'0')}`;
-      monthLabel = closeDate.toLocaleString('en-US',{month:'short'}) + " '" + String(y).slice(2);
-    }
     const isPartial = netQty !== 0;
-    closedPL.push({ sym, ticker:parsed.ticker, expiry:parsed.expiry, strike:parsed.strike, type:parsed.type, realTotal, closeDate, monthKey, monthLabel, isPartial });
+    closedPL.push({ sym, ticker:parsed.ticker, expiry:parsed.expiry, strike:parsed.strike, type:parsed.type, realTotal, closeDate, byMonth: optRealByMonth(sym), isPartial });
   }
 
   // ── CLOSED STATS (from realized P/L — same source as the matrix) ──
@@ -1753,20 +1762,17 @@ function processIBKR(sections) {
       optByMonth[key].premiumCollected += openPremBySym.hasOwnProperty(o.sym.trim())
         ? openPremBySym[o.sym.trim()]
         : openOptPosMap[o.sym.trim()];
-      // Partially-closed open position: realized P/L already booked (e.g. partial
-      // buyback) belongs to the month it was realized, not the expiry month.
-      const t = optTradeMap[o.sym.trim()];
-      if (t && t.realPL) {
-        const cd = t.lastCloseDate || t.lastDate;
-        if (cd) {
-          const d2 = new Date(cd+'T00:00:00');
-          const ck = MONTH_ABBR[d2.getMonth()]+"'"+String(d2.getFullYear()).slice(2);
-          if (!optByMonth[ck]) optByMonth[ck] = { closedPL:0, premiumCollected:0, count:0 };
-          optByMonth[ck].closedPL += t.realPL;
-        }
+    }
+    // Realized P/L (closed options, and the closed part of open ones) goes to the month of each closing trade,
+    // the same split as the Closed P&L matrix.
+    if (optTradeMap[o.sym.trim()]) {
+      for (const [mk, v] of Object.entries(optRealByMonth(o.sym))) {
+        const ck = MONTH_ABBR[+mk.slice(5,7)-1] + "'" + mk.slice(2,4);
+        if (!optByMonth[ck]) optByMonth[ck] = { closedPL:0, premiumCollected:0, count:0 };
+        optByMonth[ck].closedPL += v;
       }
     }
-    else optByMonth[key].closedPL += o.tradePL;   // = optRealPL(sym), same value as the Closed P&L matrix
+    else if (!isOpen) optByMonth[key].closedPL += o.tradePL;
     optByMonth[key].count++;
   }
   const monthOrder = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
@@ -1811,7 +1817,7 @@ function processIBKR(sections) {
     const dayRate = rateOn(dateStr, book.ccy) || eurPerRate;   // USD per EUR on trade day
     if (qty > 0) {
       const cost = Math.abs(proceeds) + comm - perShare*qty;
-      book.lots.push({ date:dateStr, qty, remaining:qty, unit:cost/qty, unitEur:cost/qty/dayRate });
+      book.lots.push({ date:dateStr, assigned:codes.includes('A'), price, qty, remaining:qty, unit:cost/qty, unitEur:cost/qty/dayRate });
     } else if (qty < 0) {
       const q = -qty;
       const net = Math.abs(proceeds) - comm + perShare*q;
@@ -1866,7 +1872,7 @@ function processIBKR(sections) {
     }
     const realEurFifo = hasFxTable() || b.ccy === 'EUR' ? b.realizedEur : null;
     const held = qtyHeld > 1e-6;
-    const lots = mismatch ? [] : b.lots.map(l => ({ date:l.date, qty:l.remaining, unit:l.unit }));
+    const lots = mismatch ? [] : b.lots.map(l => ({ date:l.date, qty:l.remaining, unit:l.unit, assigned:l.assigned, price:l.price }));
     const real = b.realized;
     const value = held ? qtyHeld*lastPrice : 0;
     const rEur = realEurFifo != null ? realEurFifo : toEurAmt(real,b.ccy);
@@ -2320,9 +2326,11 @@ function renderDashboard(data, fileName, keepView) {
   data.closedPL.forEach(c => {
     if (!tickerMap[c.ticker]) tickerMap[c.ticker] = { monthData:{}, total:0, hasPartial:false };
     tickerMap[c.ticker].total += c.realTotal;
-    tickerMap[c.ticker].monthData[c.monthKey] = (tickerMap[c.ticker].monthData[c.monthKey]||0) + c.realTotal;
+    for (const [mk, v] of Object.entries(c.byMonth)) {
+      tickerMap[c.ticker].monthData[mk] = (tickerMap[c.ticker].monthData[mk]||0) + v;
+      monthSet[mk] = true;
+    }
     if (c.isPartial) tickerMap[c.ticker].hasPartial = true;
-    if (!monthSet[c.monthKey]) monthSet[c.monthKey] = c.monthLabel;
   });
   window._matrixTickerMap = tickerMap;
   window._matrixMonthSet  = monthSet;
@@ -3589,7 +3597,8 @@ function renderStocksTable(data) {
 //   current position = shares since the stock position last went from 0 to > 0 (the "lot")
 //   CC premium realized = optRealPL of short calls on the ticker, closed / expired / assigned on or after
 //                         the lot start (+ realized part of partly closed calls that are still open)
-//   put premium         = premium of short puts assigned into the current position (wheel)
+//   put premium         = premium of short puts assigned into the current position (wheel), only for the
+//                         assigned shares still held (FIFO)
 //   adjusted avg        = avg cost − (CC premium realized + put premium) / shares
 //   can still sell      = floor(shares / 100) − open short calls
 const CC_TIP = 'Informational view, not P&L: the app still books assigned shares at the strike and counts all option premium as realized option P&L (Closed P&L tab). Only premiums from the current position count (since the share count last went from 0 to above 0).';
@@ -3660,10 +3669,17 @@ function buildCoveredCalls(data) {
     const puts = [];
     let putPrem = 0;
     if (optsOk && !s.mismatch && !s.eurBase) {
+      // Only the part of the premium that belongs to assigned shares still held (FIFO lots); several puts
+      // assigned on the same day at the same strike share their lots pro rata.
+      const same = (a, date, strike) => ccDateKey(a.assignDate) === date && Math.abs(a.strike - strike) < 1e-6;
       for (const a of (data.assignedPositions || [])) {
         if (a.type !== 'P' || a.ticker !== key || !inLot(ccDateKey(a.assignDate))) continue;
-        puts.push(a);
-        putPrem += a.premCollected;
+        const date = ccDateKey(a.assignDate);
+        const got  = data.assignedPositions.filter(x => x.type === 'P' && x.ticker === key && same(x, date, a.strike)).reduce((n, x) => n + x.sharesAssigned, 0);
+        const left = s.lots.filter(l => l.assigned && same(a, l.date, l.price)).reduce((n, l) => n + l.qty, 0);
+        const frac = got > 0 ? Math.min(1, left / got) : 0;
+        puts.push({ ...a, heldShares: a.sharesAssigned * frac, premCounted: a.premCollected * frac });
+        putPrem += a.premCollected * frac;
       }
     }
 
@@ -3776,8 +3792,8 @@ function renderCoveredCalls(data) {
       </tr>`;
     }).join('');
     const putRows = r.puts.map(a => `<tr>
-        <td>${escHtml(a.sym)}</td><td>${ccDateKey(a.assignDate) || '—'}</td><td>${a.sharesAssigned} sh @ ${fmtMoney(a.strike, sym)}</td>
-        <td style="color:${pnlColor(a.premCollected)}">${fmtPnl(a.premCollected, sym)}</td><td>${fmtPnl(a.perShare, sym)}/sh</td></tr>`).join('');
+        <td>${escHtml(a.sym)}</td><td>${ccDateKey(a.assignDate) || '—'}</td><td>${a.sharesAssigned} sh @ ${fmtMoney(a.strike, sym)}${a.sharesAssigned - a.heldShares > 1e-6 ? ` · ${+a.heldShares.toFixed(2)} still held` : ''}</td>
+        <td style="color:${pnlColor(a.premCounted)}">${fmtPnl(a.premCounted, sym)}</td><td>${fmtPnl(a.perShare, sym)}/sh</td></tr>`).join('');
     txRow.innerHTML = `<td colspan="${NCOL}"><div class="stock-tx-inner">
       <div class="cc-note" style="margin-top:0;margin-bottom:10px;">${lotLine}
         Adjusted avg <strong>${fmtMoney(r.adjAvg, sym)}</strong>${r.openPrem ? ` · if the open calls expire worthless: <strong>${fmtMoney(r.adjIfExpire, sym)}</strong>` : ''}${s.lastPrice ? ` · last price ${fmtMoney(s.lastPrice, sym)} is <strong style="color:${pnlColor(s.lastPrice - r.adjAvg)}">${fmtPnl((s.lastPrice - r.adjAvg) / r.adjAvg * 100, '')}%</strong> vs adjusted avg` : ''}</div>
@@ -3808,7 +3824,7 @@ function renderCoveredCalls(data) {
     <td class="neu">${fmtMoney(totals.openVal, dispSym())}</td>
     <td class="neu">${totals.canSell}</td>`;
   tbody.appendChild(tot);
-  document.getElementById('cc-note').innerHTML = `Adjusted avg = avg cost − (CC premium realized + assigned put premium) / shares.
+  document.getElementById('cc-note').innerHTML = `Adjusted avg = avg cost − (CC premium realized + assigned put premium of the shares still held) / shares.
     Captured so far = open call premium − current value; left to capture = current value (yours if the calls expire worthless).
     <span class="info-tip" tabindex="0" title="${escHtml(CC_TIP)}">ⓘ</span>`;
 }
