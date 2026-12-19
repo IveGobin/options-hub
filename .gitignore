@@ -1,3 +1,4 @@
 *.csv
 
 *.db
+ibkr-analyzer-backup-*.json

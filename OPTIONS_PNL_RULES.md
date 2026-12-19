@@ -153,6 +153,10 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
 
 ## Changelog
 
+- 2026-12-19 (v2.25): no P&L change. Loaded statements are saved on the device (IndexedDB) and open automatically;
+  only the way files reach the unchanged pipeline (parse → checkOverlap → mergeSections → processIBKR) changed.
+  Same-account overlap rules for saved statements (replace / reject), backup and restore. Mobile preview m18.
+
 - 2026-12-19 (v2.24): no P&L change. New `Ticker` tab (§9, GitHub issue #11): all transactions of one ticker and
   seven premium-adjusted average prices. Mobile preview m17.
 

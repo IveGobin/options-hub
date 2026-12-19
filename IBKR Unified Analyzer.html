@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IBKR Unified Analyzer</title>
+<meta name="theme-color" content="#0a0c0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="IBKR Analyzer">
+<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAADW0lEQVR42u3cv07bUBTA4ZuoUwpKpS4ZKoHyEh26MfUR+og8QqdsleAlEJU6ZI0imDtkQcQ4jv/l3uPvp04Fo4p8nGObxrPF1TJJVc19CwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+AQHBIcgkNwCA7BITgEh+AQHIJDgkNwCA7BEbmn579w6EMZmfiAI18lFycCR74LZX17A4fyOtWAI/cuPjbgsFDgsFDgsFD6bebZ51mNjeevX+o//+56aXJYKNVt9rvNfgfH5Do5NpxzWCiN5gccMjmMjcwWChxubMDhPBQOCwUOCwUOCwUOCwUOFbZQ4Eh+9QqH/8sDh4UCh4UCh4UCh4UChzcYFjc24uN4K2PkNxgWvVDi46ikMI6P0hfKoU8TXPaHj475o1zi2Ig5ORr+1A63ZQIslJg4jl/v9e3N4c848z/GQgmIo1LGOyUjPwmj3LER55yj8tWtfGEOf3n8+b2ciIRZKHEmR3MZJz8aaSkk75U9fjlXD9uGxy5+ff9IQ4sf+nPHRsc3Jo3wptn5ZGWklF7vH1cP215OREKOnHmk56mdJWPQLVP62UbBOCpfs9YyXu8fO17LBDsPLRhH5fVqaxmVN0XOIhL4HHYe6U7G0DcnmjgIMzZKus/R4nq1u4+Tt0OiLpSScIwsoyGR5BEM2f66JGX2O9VgY6MAHOOcZLQ+UQ0sI+u1cqlV0mLLWCtTl1Hzzwg5NjKdHJmskiYjJCqLTCdH/jLCD4wcJ0fOqyR5miAZyhHHOwcj38lQMVcrWMBRbYIMOMwMOASH4BAcUkrpUndID/+nNzV+d4nXaRI4zmLx9hBErBVNFUeLsdHLsTI5BIfgEBxyKVt+Lz9+Nv/kz39+w4FF3SGlE7FWBMeIY6OXY+EQHIJDcAgOweFbIDgEh+AQHIJDcAgOwSE4BIcEh+AQHIJDcAgOwSE4BIfgkOAQHCoER5fHRdYfO9xX7vIYhfpj766Xrb9yl2NNDvXQbHG1TIGeYDzcVx7uyT6b/S63mXFJHEoTf+zT6tva93ectv+enHPIpazgkKsVmRyCQ3BIcAgOwSE4BIfgEByCQ3AIDsEhwSE4BIfgEByCQ3AIDsEhOCQ4BIfgEByCQ3AIDsEhOASHBIdq+g8T0lJa7PiecwAAAABJRU5ErkJggg==">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -76,6 +82,33 @@
     background:rgba(255,71,87,0.12); border:1px solid rgba(255,71,87,0.3); color:var(--red);
     border-radius:10px; padding:12px 16px; font-size:13px; margin-top:8px; max-width:500px;
   }
+
+  /* ── SAVED ON THIS DEVICE (IndexedDB) ── */
+  .saved-card {
+    width:100%; max-width:500px; background:var(--surface); border:1px solid var(--border);
+    border-radius:16px; padding:16px 18px; position:relative; z-index:1;
+  }
+  .saved-card:empty { display:none; }
+  .saved-title { font-size:11px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); font-weight:700; margin-bottom:10px; }
+  .saved-list { list-style:none; display:flex; flex-direction:column; gap:6px; }
+  .saved-item { display:flex; align-items:flex-start; gap:10px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:9px 10px 9px 12px; }
+  .saved-item-main { flex:1; min-width:0; }
+  .saved-name { font-family:'Space Mono',monospace; font-size:12px; font-weight:700; overflow-wrap:anywhere; }
+  .saved-meta { font-family:'Space Mono',monospace; font-size:11px; color:var(--muted); margin-top:3px; overflow-wrap:anywhere; }
+  .saved-kind { font-size:9px; letter-spacing:0.1em; text-transform:uppercase; color:var(--blue); border:1px solid var(--border); border-radius:4px; padding:1px 4px; margin-right:6px; vertical-align:1px; }
+  .saved-del {
+    flex:none; width:32px; height:32px; background:transparent; border:1px solid var(--border); border-radius:8px;
+    color:var(--muted); font-size:13px; cursor:pointer; transition:all 0.15s;
+  }
+  .saved-del:hover { border-color:var(--red); color:var(--red); }
+  .saved-empty, .saved-note { font-size:12px; color:var(--muted); line-height:1.5; }
+  .saved-note { margin-top:10px; }
+  .saved-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  .saved-actions button { flex:1 1 auto; min-height:36px; }
+  .saved-actions .btn-upload { padding:8px 16px; }
+  .saved-actions button:disabled { opacity:0.4; cursor:default; pointer-events:none; }
+  .theme-btn.add-btn { color:var(--text); border-color:var(--blue); }
+  @media(max-width:700px) { #drop-screen { padding:28px 16px; gap:18px; } #drop-zone { padding:32px 20px; } }
 
   /* ── DASHBOARD ── */
   #dashboard { display:none; max-width:1400px; margin:0 auto; }
@@ -612,23 +645,27 @@
     <button class="btn-upload" onclick="event.stopPropagation(); document.getElementById('file-input').click()">Choose file</button>
   </div>
   <input type="file" id="file-input" accept=".csv,.json" multiple style="display:none">
+  <input type="file" id="restore-input" accept=".json,application/json" style="display:none">
+  <div id="error-box"></div>
+  <!-- Statements kept in this browser (IndexedDB); filled by renderSavedList() -->
+  <div id="saved-card" class="saved-card"></div>
   <div class="drop-hint">
     Export via <strong>Reports → Activity → Custom → CSV</strong><br>
     Combines portfolio overview, stock P&L, options deep-dive &amp; expiry calendar.
   </div>
-  <div id="error-box"></div>
 </div>
 
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.24</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.25</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
       <div class="ccy-toggle" role="group" aria-label="Display currency" title="Display currency for all P&amp;L, value and total figures"><button type="button" data-ccy="EUR" onclick="setDisp('EUR')">EUR</button><button type="button" data-ccy="USD" onclick="setDisp('USD')">USD</button></div>
-      <button class="theme-btn" onclick="toggleTheme()">☀ Light</button>
-      <button class="reset-btn" onclick="resetApp()">↩ New file</button>
+      <button class="theme-btn" id="theme-btn" onclick="toggleTheme()">☀ Light</button>
+      <button class="theme-btn add-btn" onclick="fileInput.click()" title="Add IBKR statements (.csv) or a NAV history (.json) to the ones saved on this device">＋ Add statement</button>
+      <button class="reset-btn saved-btn" onclick="showSaved()" title="Statements saved on this device, backup and restore">🗂 Saved</button>
     </div>
   </div>
 
@@ -1112,9 +1149,12 @@
 // ── Daily USD-per-EUR table (tecajna_lista_usd.json, HNB format "1,038900") ──
 let _fxTable = null, _fxLastKey = null;
 // Local file first (works when served over http); raw GitHub as fallback for file:// where fetch of local files is blocked.
+// A good copy is kept in IndexedDB and used when both fetches fail (offline on the phone).
 const _fxReady = fetch('./tecajna_lista_usd.json')
   .then(r => { if (!r.ok) throw 0; return r.json(); })
   .catch(() => fetch('https://raw.githubusercontent.com/IveGobin/options-hub/main/tecajna_lista_usd.json').then(r => { if (!r.ok) throw 0; return r.json(); }))
+  .then(obj => { if (!obj || typeof obj !== 'object') throw 0; idbMetaPut('fx', obj); return obj; },
+        () => idbMetaGet('fx').then(obj => { if (!obj) throw 0; return obj; }))
   .then(obj => {
     _fxTable = {};
     // Skip obviously bad quotes (>5% jump vs. the previous good day, e.g. 1.63 amid 1.14) so the lookup falls back to the last sane rate.
@@ -2207,51 +2247,318 @@ function checkOverlap(parsed) {
   }));
 }
 
-function loadFiles(files) {
-  document.getElementById('error-box').innerHTML = '';
-  const fileArr = Array.from(files);
-  const results = new Array(fileArr.length);
-  let done = 0;
-  fileArr.forEach((file, idx) => {
-    const reader = new FileReader();
-    reader.onload = e => {
-      results[idx] = { text: e.target.result.replace(/^\uFEFF/, ''), name: file.name };
-      done++;
-      if (done === fileArr.length) _fxReady.then(() => {
-        try {
-          // Optional NAV history (.json): kept apart from the statements; without it nothing changes.
-          const jsonRes = results.filter(r => isNavJsonFile(r));
-          const csvRes  = results.filter(r => !isNavJsonFile(r));
-          let navHist = null;
-          if (jsonRes.length) navHist = parseNavJson(jsonRes);
-          if (!csvRes.length) throw new Error('Select the IBKR CSV statement(s) together with the NAV .json file.');
-          const parsed = csvRes.map(r => ({ sections: parseIBKR(r.text), name: r.name }));
-          // Validate all are IBKR files
-          parsed.forEach(p => {
-            if (!getData(p.sections, 'Statement').length)
-              throw new Error(p.name + ' is not an IBKR Activity Statement CSV.');
-          });
-          checkOverlap(parsed);
-          // Sort by period end ascending
-          parsed.forEach(p => { p.periodEnd = getPeriodEnd(p.sections); });
-          parsed.sort((a, b) => a.periodEnd - b.periodEnd);
-          const merged = mergeSections(parsed);
-          const label = (csvRes.length === 1 ? csvRes[0].name : csvRes.length + ' files merged') + (navHist ? ' + NAV history' : '');
-          const data = processIBKR(merged);
-          // Each statement's own ending NAV (base currency) — used to cross-check the NAV history.
-          data.stmtEnds = parsed.map(p => ({ end: p.periodEnd, nav: stmtEndNav(p.sections), name: p.name })).filter(x => x.end && x.nav !== null);
-          data.navHist = navHist;
-          renderDashboard(data, label);
-        } catch(err) {
-          resetApp();   // the message is on the drop screen, never leave a half-drawn dashboard over it
-          document.getElementById('error-box').innerHTML = '<div class="error-msg">⚠ ' + escHtml(err.message) + '</div>';
-        }
-      });
+// The existing processing, unchanged: parseIBKR → checkOverlap → mergeSections → processIBKR → renderDashboard.
+// csvRes / jsonRes: [{name, text, sections?}] (sections: already parsed, saves a second parse). Throws on any error.
+function buildDashboard(csvRes, jsonRes) {
+  // Optional NAV history (.json): kept apart from the statements; without it nothing changes.
+  let navHist = null;
+  if (jsonRes.length) navHist = parseNavJson(jsonRes);
+  if (!csvRes.length) throw new Error('Select the IBKR CSV statement(s) together with the NAV .json file.');
+  const parsed = csvRes.map(r => ({ sections: r.sections || parseIBKR(r.text), name: r.name }));
+  // Validate all are IBKR files
+  parsed.forEach(p => {
+    if (!getData(p.sections, 'Statement').length)
+      throw new Error(p.name + ' is not an IBKR Activity Statement CSV.');
+  });
+  checkOverlap(parsed);
+  // Sort by period end ascending
+  parsed.forEach(p => { p.periodEnd = getPeriodEnd(p.sections); });
+  parsed.sort((a, b) => a.periodEnd - b.periodEnd);
+  const merged = mergeSections(parsed);
+  const label = (csvRes.length === 1 ? csvRes[0].name : csvRes.length + ' files merged') + (navHist ? ' + NAV history' : '');
+  const data = processIBKR(merged);
+  // Each statement's own ending NAV (base currency) — used to cross-check the NAV history.
+  data.stmtEnds = parsed.map(p => ({ end: p.periodEnd, nav: stmtEndNav(p.sections), name: p.name })).filter(x => x.end && x.nav !== null);
+  data.navHist = navHist;
+  renderDashboard(data, label);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// ON-DEVICE STORAGE (IndexedDB) — statements stay in this browser, nothing is sent anywhere.
+// Store "files": {id, kind:'csv'|'json', name, text, acct, period, from, to, addedAt}; store "meta": FX table copy.
+// ═══════════════════════════════════════════════════════════════════
+const IDB_NAME = 'ibkr-analyzer', IDB_FILES = 'files', IDB_META = 'meta';
+let _idbPromise = null, _idbOK = null, _savedSorted = [];
+function idbOpen() {
+  if (!_idbPromise) _idbPromise = new Promise((resolve, reject) => {
+    let req;
+    try {
+      if (typeof indexedDB === 'undefined' || !indexedDB) throw new Error('IndexedDB is not available');
+      req = indexedDB.open(IDB_NAME, 1);
+    } catch (e) { return reject(e); }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_FILES)) db.createObjectStore(IDB_FILES, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(IDB_META)) db.createObjectStore(IDB_META);
     };
-    reader.onerror = () => { document.getElementById('error-box').innerHTML = '<div class="error-msg">⚠ ' + escHtml(file.name) + ' could not be read.</div>'; };
-    reader.readAsText(file);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB could not be opened'));
+  });
+  return _idbPromise;
+}
+function storageReady() {
+  if (_idbOK !== null) return Promise.resolve(_idbOK);
+  return idbOpen().then(() => (_idbOK = true), () => (_idbOK = false));
+}
+// One transaction; resolves with the result of the request fn returns (if any) once the transaction is complete.
+function idbTx(stores, mode, fn) {
+  return idbOpen().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, mode);
+    let out;
+    try { out = fn(tx); } catch (e) { try { tx.abort(); } catch (_) {} reject(e); return; }
+    tx.oncomplete = () => resolve(out instanceof IDBRequest ? out.result : undefined);
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB error'));
+    tx.onabort = () => reject(tx.error || new Error('Saving on this device was aborted'));
+  }));
+}
+function idbGetAll() { return idbTx([IDB_FILES], 'readonly', tx => tx.objectStore(IDB_FILES).getAll()); }
+// All changes of one load in a single transaction: either all of them are saved or none.
+function idbApply({ clear = false, remove = [], put = [] }) {
+  return idbTx([IDB_FILES], 'readwrite', tx => {
+    const st = tx.objectStore(IDB_FILES);
+    if (clear) st.clear();
+    remove.forEach(id => st.delete(id));
+    put.forEach(r => st.put(r));
   });
 }
+function idbMetaGet(key) { return idbTx([IDB_META], 'readonly', tx => tx.objectStore(IDB_META).get(key)).catch(() => null); }
+function idbMetaPut(key, val) { return idbTx([IDB_META], 'readwrite', tx => { tx.objectStore(IDB_META).put(val, key); }).catch(() => {}); }
+function requestPersist() {
+  try {
+    if (navigator.storage && navigator.storage.persist)
+      navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
+  } catch (e) {}
+}
+
+// ── Records ──
+// Day of a statement date ("January 1, 2026") as UTC midnight, so ids do not depend on the device's time zone.
+function dayTs(str) {
+  const d = new Date(String(str || '').trim());
+  return isNaN(d) ? NaN : Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+}
+function csvRecord(r, sections) {
+  const field = (sec, f) => { const x = getData(sections, sec).find(y => y[2] === f); return x ? x[3] : ''; };
+  const period = field('Statement', 'Period');
+  const parts = period.split(' - ');
+  const acct = field('Account Information', 'Account');
+  const from = dayTs(parts[0]), to = dayTs(parts[parts.length - 1]);
+  if (!isFinite(from) || !isFinite(to)) throw new Error(r.name + ': the statement period (Statement › Period) could not be read.');
+  return { id: 'csv|' + acct + '|' + from + '|' + to, kind: 'csv', name: r.name, text: r.text, acct, period, from, to, addedAt: Date.now(), sections };
+}
+function navRecord(r) {
+  const nh = parseNavJson([r]);   // throws on a bad file, so a broken one is never saved
+  const pts = nh ? nh.points : [];
+  const first = pts.length ? pts[0].date : '', last = pts.length ? pts[pts.length - 1].date : '';
+  return { id: 'json|' + r.name, kind: 'json', name: r.name, text: r.text, acct: '', period: first ? first + ' – ' + last : '',
+           from: first ? Date.parse(first + 'T00:00:00Z') : 0, to: last ? Date.parse(last + 'T00:00:00Z') : 0, addedAt: Date.now() };
+}
+function storedRecord(r) {
+  const { id, kind, name, text, acct, period, from, to, addedAt } = r;
+  return { id, kind, name, text, acct: acct || '', period: period || '', from: Number(from) || 0, to: Number(to) || 0, addedAt: Number(addedAt) || Date.now() };
+}
+const fmtSavedPeriod = r => r.period || '—';
+
+// Overlap rules against the saved statements (same account only, periods inclusive by day). Returns the ids to
+// delete; throws (nothing is changed) when a new statement lies inside a saved one or overlaps it partly.
+function planMerge(stored, newCsv, newJson) {
+  const remove = new Set();
+  for (const n of newCsv) for (const s of stored) {
+    if (s.kind !== 'csv' || s.acct !== n.acct || remove.has(s.id)) continue;
+    if (s.id === n.id) { remove.add(s.id); continue; }                       // same statement again: replace
+    if (!(n.from <= s.to && s.from <= n.to)) continue;                         // no overlap: keep both
+    if (n.from <= s.from && n.to >= s.to) { remove.add(s.id); continue; }      // new covers saved: replace
+    if (s.from <= n.from && s.to >= n.to)
+      throw new Error(`${n.name} (${n.period}) was not added: the saved statement ${s.name} (${s.period}) already covers these days. Nothing was changed.`);
+    throw new Error(`${n.name} (${n.period}) partly overlaps the saved statement ${s.name} (${s.period}). Statements cannot be merged partially, because NAV, Change in NAV and Cash Report are totals for the whole period. Load a statement that covers the whole saved period, or one that starts after it ends. Nothing was changed.`);
+  }
+  // A new NAV history replaces the saved one(s): two histories would repeat the same days.
+  if (newJson.length) stored.forEach(s => { if (s.kind === 'json') remove.add(s.id); });
+  return [...remove];
+}
+
+// ── Loading files ──
+function readFiles(files) {
+  return Promise.all(Array.from(files).map(file => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => resolve({ text: String(e.target.result).replace(/^\uFEFF/, ''), name: file.name });
+    reader.onerror = () => reject(new Error(file.name + ' could not be read.'));
+    reader.readAsText(file);
+  })));
+}
+function isBackupFile(r) { return /^\s*\{/.test(r.text || '') && /"ibkrAnalyzerBackup"/.test(r.text.slice(0, 200)); }
+function clearError() { document.getElementById('error-box').innerHTML = ''; }
+function showError(msg) {
+  resetApp();   // the message is on the drop screen, never leave a half-drawn dashboard over it
+  document.getElementById('error-box').innerHTML = '<div class="error-msg">⚠ ' + escHtml(msg) + '</div>';
+  renderSavedList();
+}
+function dashWarn(msg) { document.getElementById('dash-msg').insertAdjacentHTML('beforeend', '<div class="error-msg">⚠ ' + escHtml(msg) + '</div>'); }
+
+// New files: merged with the saved ones by the overlap rules, the dashboard is built from the final set and only
+// then are the changes saved. On any error the saved files stay as they were.
+async function loadFiles(files) {
+  clearError();
+  try {
+    const picked = await readFiles(files);
+    await _fxReady;
+    const backups = picked.filter(isBackupFile);
+    if (backups.length) {
+      if (picked.length > 1) throw new Error('Select the backup file on its own to restore it.');
+      return await restoreBackup(backups[0]);
+    }
+    const jsonRes = picked.filter(r => isNavJsonFile(r));
+    const csvRes  = picked.filter(r => !isNavJsonFile(r));
+    const newCsv = csvRes.map(r => {
+      const sections = parseIBKR(r.text);
+      if (!getData(sections, 'Statement').length) throw new Error(r.name + ' is not an IBKR Activity Statement CSV.');
+      return csvRecord(r, sections);
+    });
+    checkOverlap(newCsv);
+    if (!(await storageReady())) { buildDashboard(newCsv, jsonRes); return; }   // no storage: as before
+    const newJson = jsonRes.map(navRecord);
+    const stored = await idbGetAll();
+    const remove = planMerge(stored, newCsv, newJson);
+    const kept = stored.filter(s => !remove.includes(s.id));
+    const finalCsv  = kept.filter(s => s.kind === 'csv').concat(newCsv);
+    const finalJson = kept.filter(s => s.kind === 'json').concat(newJson);
+    if (!finalCsv.length) throw new Error('Select the IBKR CSV statement(s) together with the NAV .json file (no statements are saved on this device yet).');
+    buildDashboard(finalCsv, finalJson);
+    try {
+      await idbApply({ remove, put: newCsv.concat(newJson).map(storedRecord) });
+      requestPersist();
+    } catch (e) {
+      dashWarn('The files are shown but could not be saved on this device (' + (e && e.message || e) + ').');
+    }
+  } catch (err) {
+    showError(err && err.message || String(err));
+  }
+}
+
+// Dashboard from everything saved on this device.
+async function openSaved() {
+  clearError();
+  try {
+    const recs = await idbGetAll();
+    const csv = recs.filter(r => r.kind === 'csv'), json = recs.filter(r => r.kind === 'json');
+    if (!csv.length) { renderSavedList(); return; }
+    await _fxReady;
+    buildDashboard(csv, json);
+  } catch (err) {
+    showError('The saved statements could not be opened: ' + (err && err.message || err) + ' Delete the file that causes it (✕ below) or add a new statement.');
+  }
+}
+
+function showSaved() { resetApp(); renderSavedList(); }
+
+// ── "Saved on this device" card ──
+async function renderSavedList(status) {
+  const box = document.getElementById('saved-card');
+  if (!(await storageReady())) {
+    box.innerHTML = `<div class="saved-title">Saved on this device</div>
+      <div class="saved-empty">This browser does not allow saving (IndexedDB unavailable): files are only shown, not saved. Select them again next time.</div>
+      <div class="saved-actions"><button class="theme-btn" onclick="document.getElementById('restore-input').click()">Restore backup</button></div>`;
+    return;
+  }
+  let recs = [];
+  try { recs = await idbGetAll(); } catch (e) {}
+  _savedSorted = recs.filter(r => r.kind === 'csv').sort((a, b) => b.to - a.to || b.from - a.from)
+    .concat(recs.filter(r => r.kind !== 'csv').sort((a, b) => b.to - a.to));
+  const hasCsv = recs.some(r => r.kind === 'csv'), n = recs.length;
+  const items = _savedSorted.map((r, i) => `<li class="saved-item">
+      <div class="saved-item-main">
+        <div class="saved-name"><span class="saved-kind">${r.kind === 'csv' ? 'CSV' : 'NAV'}</span>${escHtml(r.name)}</div>
+        <div class="saved-meta">${r.kind === 'csv' ? escHtml(r.acct || '—') + ' · ' : 'NAV history · '}${escHtml(fmtSavedPeriod(r))}</div>
+      </div>
+      <button class="saved-del" data-i="${i}" title="Delete from this device" aria-label="Delete ${escHtml(r.name)}">✕</button>
+    </li>`).join('');
+  box.innerHTML = `<div class="saved-title">Saved on this device (${n})</div>
+    ${n ? `<ul class="saved-list">${items}</ul>` : '<div class="saved-empty">Nothing saved yet. Statements you load are kept in this browser only (nothing is uploaded) and open automatically next time.</div>'}
+    ${status ? `<div class="saved-note">${escHtml(status)}</div>` : ''}
+    <div class="saved-actions">
+      <button class="btn-upload" onclick="openSaved()"${hasCsv ? '' : ' disabled'}>Open dashboard</button>
+      <button class="theme-btn" onclick="backupSaved()"${n ? '' : ' disabled'}>Backup</button>
+      <button class="theme-btn" onclick="document.getElementById('restore-input').click()">Restore backup</button>
+      <button class="reset-btn" onclick="deleteAllSaved()"${n ? '' : ' disabled'}>Delete all</button>
+    </div>`;
+}
+document.getElementById('saved-card').addEventListener('click', async e => {
+  const b = e.target.closest('.saved-del');
+  if (!b) return;
+  const r = _savedSorted[+b.dataset.i];
+  if (!r || !confirm('Delete ' + r.name + ' from this device?')) return;
+  try { await idbApply({ remove: [r.id] }); clearError(); } catch (err) { showError('Could not delete: ' + (err && err.message || err)); return; }
+  renderSavedList();
+});
+async function deleteAllSaved() {
+  const n = _savedSorted.length;
+  if (!n || !confirm('Delete all ' + n + ' files saved on this device?')) return;
+  try { await idbApply({ clear: true }); clearError(); } catch (err) { showError('Could not delete: ' + (err && err.message || err)); return; }
+  window._lastRender = null;
+  renderSavedList();
+}
+
+// ── Backup / restore ──
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+// Built from the list already in memory, so the share sheet opens within the tap (iOS needs that).
+function backupSaved() {
+  if (!_savedSorted.length) return;
+  const d = new Date(), p2 = x => String(x).padStart(2, '0');
+  const fname = `ibkr-analyzer-backup-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.json`;
+  const json = JSON.stringify({ ibkrAnalyzerBackup: 1, exported: d.toISOString(), files: _savedSorted.map(storedRecord) });
+  const blob = new Blob([json], { type: 'application/json' });
+  const touch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+  let file = null;
+  try { file = new File([blob], fname, { type: 'application/json' }); } catch (e) {}
+  if (touch && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: fname }).catch(e => { if (!e || e.name !== 'AbortError') downloadBlob(blob, fname); });
+    return;
+  }
+  downloadBlob(blob, fname);
+}
+async function restoreBackup(r) {
+  let doc = null;
+  try { doc = JSON.parse(r.text); } catch (e) {}
+  if (!doc || doc.ibkrAnalyzerBackup !== 1 || !Array.isArray(doc.files))
+    throw new Error(r.name + ' is not a backup of IBKR Unified Analyzer.');
+  const valid = f => f && typeof f.id === 'string' && (f.kind === 'csv' || f.kind === 'json') && typeof f.name === 'string' && typeof f.text === 'string';
+  if (!doc.files.every(valid)) throw new Error(r.name + ' is damaged: some saved files are incomplete. Nothing was changed.');
+  const files = doc.files.map(storedRecord);
+  if (!files.some(f => f.kind === 'csv')) throw new Error(r.name + ' contains no statements. Nothing was changed.');
+  await _fxReady;
+  if (!(await storageReady())) { buildDashboard(files.filter(f => f.kind === 'csv'), files.filter(f => f.kind === 'json')); return; }
+  const n = (await idbGetAll()).length;
+  if (n && !confirm(`Replace the ${n} files saved on this device with the ${files.length} files from the backup?`)) return;
+  await idbApply({ clear: true, put: files });
+  requestPersist();
+  await openSaved();
+}
+const restoreInput = document.getElementById('restore-input');
+restoreInput.addEventListener('change', async () => {
+  const f = restoreInput.files;
+  if (!f.length) return;
+  clearError();
+  try { const [r] = await readFiles([f[0]]); await restoreBackup(r); }
+  catch (err) { showError(err && err.message || String(err)); }
+  restoreInput.value = '';
+});
+
+// Start: open what is saved, otherwise show the drop screen with the (empty) list.
+(async function initSaved() {
+  await renderSavedList();
+  if (!_idbOK) return;
+  let recs = [];
+  try { recs = await idbGetAll(); } catch (e) { return; }
+  if (!recs.some(r => r.kind === 'csv')) return;
+  await renderSavedList('Opening the saved statements…');
+  await openSaved();
+  if (document.getElementById('drop-screen').style.display !== 'none' && !document.getElementById('error-box').innerHTML) renderSavedList();
+})();
 
 // ═══════════════════════════════════════════════════════════════════
 // RENDER DASHBOARD
@@ -5117,14 +5424,20 @@ window.addEventListener('resize', () => {
 
 function applyTheme(isLight) {
   document.body.classList.toggle('light', isLight);
-  document.querySelector('.theme-btn').textContent = isLight ? '🌙 Dark' : '☀ Light';
+  document.getElementById('theme-btn').textContent = isLight ? '🌙 Dark' : '☀ Light';
   // Drawn with fixed colours, so they have to be drawn again.
   const r = window._lastRender;
   if (r) safeRender('Portfolio growth chart', () => renderNavGrowthChart(r.data));
   if (window._plTreemapData) renderTreemap('pl-treemap', window._plTreemapData);
   if (_chartExp) _chartExp.update('none');   // peak marks take the text colour
 }
-function toggleTheme() { applyTheme(!document.body.classList.contains('light')); }
+function toggleTheme() {
+  const light = !document.body.classList.contains('light');
+  applyTheme(light);
+  try { localStorage.setItem('ibkr_theme', light ? 'light' : 'dark'); } catch (e) {}
+}
+// Last chosen theme (the hub can still set its own theme with a message).
+try { if (localStorage.getItem('ibkr_theme') === 'light') applyTheme(true); } catch (e) {}
 
 // ── HUB INTEGRATION ──
 
