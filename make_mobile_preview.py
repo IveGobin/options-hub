@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 # Preview iteration, shown after the original's version (e.g. "v2.6 · m5"). Bump on every change to this script.
-PREVIEW_VERSION = 16
+PREVIEW_VERSION = 17
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'IBKR Unified Analyzer.html'
@@ -551,6 +551,27 @@ function renderCoveredCallCards(data) {
 }
 
 function renderCoveredCalls(data) {""")
+
+# ════════════════════════════════════════════════════════════════════
+# Ticker tab: same view, compact on a phone (two average cards per row, 2-column badges, tables scroll)
+# ════════════════════════════════════════════════════════════════════
+rep("</style>", """  /* ── Mobile preview: Ticker tab ── */
+  @media(max-width:700px) {
+    #tab-ticker .stat-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    #tab-ticker .stat-badge { min-width:0; padding:10px 12px; }
+    #tab-ticker .stat-badge-value { font-size:16px; white-space:nowrap; }
+    #tab-ticker .tk-toolbar select { flex:1; font-size:14px; padding:8px 10px; }
+    .tk-avg-grid { grid-template-columns:1fr 1fr; gap:8px; }
+    .tk-avg { padding:10px 11px; }
+    .tk-avg-lbl { font-size:10px; min-height:44px; }
+    .tk-avg-val { font-size:16px; }
+    .tk-avg-sub { font-size:9.5px; }
+    .tk-avg.base { grid-column:1 / -1; }
+    #tab-ticker table.tx-table td { white-space:nowrap; }
+  }
+  body.force-cards .tk-avg-grid { grid-template-columns:1fr 1fr; max-width:480px; }
+  body.force-cards .tk-avg.base { grid-column:1 / -1; }
+</style>""")
 
 with open(DST, 'w', encoding='utf-8', newline='') as f:
     f.write(s)

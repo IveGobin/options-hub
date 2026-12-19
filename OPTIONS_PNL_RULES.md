@@ -128,7 +128,33 @@ the strike (§2, §5) and every premium stays realized option P&L.
 - Can still sell = `floor(shares / 100) − open short calls` (USD stocks only; negative = more calls than shares).
 - Invariant: loading or changing this tab does not move any figure in §6.
 
+## 9. Ticker tab (informational view, not P&L)
+
+The `Ticker` tab (`tickerOptions` / `buildTickerView` / `renderTickerDetail`) lists every stock and option
+transaction of one selected ticker and shows the average price of the shares held with more and more premium
+counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `buildCoveredCalls`) and changes none.
+
+- Selectable: every ticker with any activity (held stocks first, then sold stocks and options-only tickers).
+  Without shares held there is no average; the transactions and their results are still listed.
+- Groups: stock trades (FIFO book, assigned shares at the strike), short calls, short puts, bought options.
+  All transactions are listed; only those of the current position (§8 lot rule) count in the averages,
+  older ones are greyed. Bought options are never counted.
+- Premium terms (USD stocks only):
+  `A` closed calls = `ccReal` of §8; `B` open calls = full premium of open short calls (`openPrem`, as if they
+  expire worthless); `C` assigned put premium = `putPrem` of §8 (only for assigned shares still held, not added
+  when the avg cost comes from IBKR's basis); `D` closed puts = `optRealPL − assignBasis` of short puts realized
+  in the current position, net with sign (a buyback at a loss raises the average); `E` open puts = full premium
+  of open short puts.
+- Averages, each `FIFO avg cost − premium / shares held`: #1 none, #2 `A`, #3 `A+B`, #4 `A+C`, #5 `A+B+C`,
+  #6 `A+B+C+D`, #7 `A+B+C+D+E`.
+- Invariants: #1 = FIFO avg cost; #4 = Stocks & CC adjusted avg; #5 = Stocks & CC "if the open calls expire";
+  sum of the "In average" columns = `A+B+C+D+E`; realized of all option groups = Σ `optRealPL` of the ticker.
+  Loading this tab does not move any figure in §6.
+
 ## Changelog
+
+- 2026-12-19 (v2.24): no P&L change. New `Ticker` tab (§9, GitHub issue #11): all transactions of one ticker and
+  seven premium-adjusted average prices. Mobile preview m17.
 
 - 2026-12-01 (v2.23): no P&L change. Exposure charts replaced by one: put exposure as % of the NAV of that day (average
   and peak day by month, until the statement end). `navEstimate` / `navTimeline` give the NAV on any day.
