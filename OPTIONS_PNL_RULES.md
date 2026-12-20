@@ -108,10 +108,11 @@ Run the app with both statements loaded (2025 + 2026) and check:
   changes, change the cards too and check their TOTAL against the table.
 - After changing the main HTML, regenerate the mobile preview (`python make_mobile_preview.py`), see CLAUDE.md.
 
-## 8. Stocks & CC tab (informational view, not P&L)
+## 8. Covered call figures per held stock (informational, not P&L)
 
-The `Stocks & CC` tab (`buildCoveredCalls` / `renderCoveredCalls`) shows how option premium lowers the
-effective cost of shares still held. It **reads** existing figures and changes none: avg cost stays FIFO at
+`buildCoveredCalls` gives, per held stock, the current position and the call / assigned put premium that lowers
+the effective cost of the shares. Its only user is the Ticker tab (§9); the former `Stocks & CC` tab was removed
+in v2.28. It **reads** existing figures and changes none: avg cost stays FIFO at
 the strike (§2, §5) and every premium stays realized option P&L.
 
 - Current position ("lot") = shares since the stock's running quantity last went from 0 to > 0. Only
@@ -123,10 +124,9 @@ the strike (§2, §5) and every premium stays realized option P&L.
   only for the assigned shares still held: × (remaining shares of the assigned FIFO lots / shares assigned).
   CC premium is not prorated (a call is not tied to particular shares).
   Skipped when the avg cost comes from IBKR's basis (`mismatch` / `eurBase`), which already contains it.
-- Adjusted avg = avg cost − (CC premium realized + put premium) / shares.
-- Open CC: from `Open Positions` (short calls): premium, current value ("left to capture"), unrealized P/L ("captured so far").
+- Open CC: from `Open Positions` (short calls): contracts (`openContracts`) and premium (`openPrem`).
 - Can still sell = `floor(shares / 100) − open short calls` (USD stocks only; negative = more calls than shares).
-- Invariant: loading or changing this tab does not move any figure in §6.
+- Invariant: these figures do not move any figure in §6.
 
 ## 9. Ticker tab (informational view, not P&L)
 
@@ -158,11 +158,15 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
 - Covered calls card at the top of the tab (collapsed by default, not filtered by the selected ticker): every held
   USD stock with ≥ 100 shares (or with open short calls) with `maxContracts`, open short call contracts and
   `canSell` from `buildCoveredCalls` (§8), plus shares not covered = shares − open contracts × 100.
-- Invariants: in Currently held #1 = FIFO avg cost; #4 = Stocks & CC adjusted avg; #5 = Stocks & CC "if the open
-  calls expire"; sum of the "In average" columns = `A+B+C+D+E` (both modes); realized of all option groups =
+- Invariants: in Currently held #1 = FIFO avg cost; #4 = avg cost − (`ccReal` + `putPrem`) / shares; #5 = #4 −
+  `openPrem` / shares; sum of the "In average" columns = `A+B+C+D+E` (both modes); realized of all option groups =
   Σ `optRealPL` of the ticker. Loading this tab or switching the mode does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-20 (v2.28): no P&L change. `Stocks & CC` tab removed; its figures are covered by the Ticker tab
+  (averages per ticker, covered calls card). `buildCoveredCalls` stays (§8) without the fields only that tab used.
+  Mobile preview m21.
 
 - 2026-12-20 (v2.27): no P&L change. Ticker tab: collapsible covered calls card (all held stocks, contracts sold /
   left to sell), same figures as Stocks & CC. Mobile preview m20.
