@@ -498,6 +498,14 @@
   /* Ticker tab */
   .tk-toolbar select { min-width:150px; font-size:12px; padding:6px 10px; }
   .tk-mode { margin:-4px 0 14px; }
+  .tk-cc { border:1px solid var(--border); border-radius:10px; background:var(--surface2); margin-bottom:16px; }
+  .tk-cc > summary { cursor:pointer; padding:10px 14px; font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); list-style:none; user-select:none; }
+  .tk-cc > summary::-webkit-details-marker { display:none; }
+  .tk-cc > summary::before { content:'▸'; display:inline-block; width:14px; transition:transform .15s; }
+  .tk-cc[open] > summary::before { transform:rotate(90deg); }
+  .tk-cc > summary b { color:var(--text); font-weight:400; text-transform:none; letter-spacing:0.02em; }
+  .tk-cc-body { padding:0 14px 12px; }
+  .tk-cc-body a { color:var(--blue); cursor:pointer; text-decoration:none; }
   .tk-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
   .tk-sym { font-family:'Space Mono',monospace; font-weight:700; font-size:20px; }
   .tk-desc { color:var(--muted); font-size:12px; }
@@ -765,6 +773,7 @@
     #tab-ticker .stat-badge-value { font-size:16px; white-space:nowrap; }
     #tab-ticker .tk-toolbar select { flex:1; font-size:14px; padding:8px 10px; }
     #tab-ticker .tk-mode { display:flex; }
+    #tab-ticker .tk-cc-body { padding:0 8px 10px; }
     #tab-ticker .tk-mode button { flex:1; font-size:13px; padding:8px 10px; }
     .tk-avg-grid { grid-template-columns:1fr 1fr; gap:8px; }
     .tk-avg { padding:10px 11px; }
@@ -804,7 +813,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.26 · m19</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.27 · m20</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -1101,6 +1110,7 @@
   <div id="tab-ticker" class="tab-pane">
     <div class="section">
       <div class="section-title">Ticker — transactions &amp; average price</div>
+      <details class="tk-cc" id="tk-cc" ontoggle="window._tkCcOpen = this.open"></details>
       <div class="matrix-toolbar tk-toolbar">
         <label for="tk-select">Ticker</label>
         <select id="tk-select" onchange="selectTicker(this.value)"></select>
@@ -4805,9 +4815,40 @@ function buildTickerView(data, key, mode) {
     tot: { calls: opt(calls), puts: opt(puts), longs: opt(longs) } };
 }
 
+// Covered call capacity of every held stock (not filtered by the selected ticker): open short call contracts
+// vs. floor(shares / 100). Same figures as Stocks & CC (buildCoveredCalls), USD stocks only.
+function renderTickerCcCard(data) {
+  const el = document.getElementById('tk-cc');
+  if (!el) return;
+  const rows = buildCoveredCalls(data).rows.filter(r => r.maxContracts > 0 || r.openContracts > 0)
+    .sort((a, b) => b.canSell - a.canSell || a.key.localeCompare(b.key));
+  const freeTot = rows.reduce((n, r) => n + Math.max(0, r.canSell), 0);
+  const openTot = rows.reduce((n, r) => n + r.openContracts, 0);
+  const maxTot  = rows.reduce((n, r) => n + r.maxContracts, 0);
+  const qtyF = x => (+x).toLocaleString(undefined, { maximumFractionDigits: 4 });
+  const body = rows.length ? `<div class="table-wrapper"><table class="tx-table"><thead><tr><th>Ticker</th><th>Shares</th><th>Max contracts</th><th>Covered calls sold (open)</th><th>Contracts left to sell</th><th>Shares not covered</th></tr></thead><tbody>
+    ${rows.map(r => {
+      const free = r.canSell, unc = r.s.qty - r.openContracts * 100;
+      return `<tr><td><a onclick="pickTicker('${escHtml(r.key)}')" title="Show this ticker">${escHtml(r.key)}</a></td><td>${qtyF(r.s.qty)}</td><td>${r.maxContracts}</td><td>${r.openContracts || '—'}</td>
+        <td class="${free < 0 ? 'neg' : free > 0 ? 'pos' : 'neu'}">${free}${free < 0 ? ' <span class="cc-pct">more calls than shares</span>' : ''}</td><td>${qtyF(Math.max(0, unc))}</td></tr>`;
+    }).join('')}
+    <tr class="tk-sum"><td colspan="2">Total</td><td>${maxTot}</td><td>${openTot}</td><td>${freeTot}</td><td></td></tr></tbody></table></div>
+    <div class="cc-note">Held USD stocks with at least 100 shares (or with open short calls). Contracts left to sell = floor(shares / 100) − open short calls. Click a ticker to show it below.</div>`
+    : '<div class="tx-empty">No USD stock held with 100 shares or more.</div>';
+  el.innerHTML = `<summary>Covered calls · <b>${openTot} open · ${freeTot} contract${freeTot !== 1 ? 's' : ''} left to sell · ${rows.length} stock${rows.length !== 1 ? 's' : ''}</b></summary><div class="tk-cc-body">${body}</div>`;
+  el.open = !!window._tkCcOpen;   // hidden by default, stays as the user left it
+}
+
+function pickTicker(t) {
+  const sel = document.getElementById('tk-select');
+  if (sel) sel.value = t;
+  selectTicker(t);
+}
+
 function renderTickerView(data) {
   const sel = document.getElementById('tk-select'), box = document.getElementById('tk-body');
   if (!sel || !box) return;
+  renderTickerCcCard(data);
   const { held, other } = tickerOptions(data);
   const all = held.concat(other);
   if (!all.length) { sel.innerHTML = ''; box.innerHTML = '<div class="empty-state">No stock or option transactions found.</div>'; return; }

@@ -155,11 +155,17 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
     of every assigned short put (also for shares sold since; still 0 when the avg cost is IBKR's basis),
     `D` = `optRealPL − assignBasis` of every short put (also from before the shares were held), `E` as above.
     Nothing is greyed. Bought options are still never counted.
+- Covered calls card at the top of the tab (collapsed by default, not filtered by the selected ticker): every held
+  USD stock with ≥ 100 shares (or with open short calls) with `maxContracts`, open short call contracts and
+  `canSell` from `buildCoveredCalls` (§8), plus shares not covered = shares − open contracts × 100.
 - Invariants: in Currently held #1 = FIFO avg cost; #4 = Stocks & CC adjusted avg; #5 = Stocks & CC "if the open
   calls expire"; sum of the "In average" columns = `A+B+C+D+E` (both modes); realized of all option groups =
   Σ `optRealPL` of the ticker. Loading this tab or switching the mode does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-20 (v2.27): no P&L change. Ticker tab: collapsible covered calls card (all held stocks, contracts sold /
+  left to sell), same figures as Stocks & CC. Mobile preview m20.
 
 - 2026-12-20 (v2.26): no P&L change. Ticker tab (§9, GitHub issue #11 follow-up): `All Time` / `Currently held`
   switch. All Time counts the realized stock P&L of earlier sales in the base average and every premium on the

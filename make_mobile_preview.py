@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 # Preview iteration, shown after the original's version (e.g. "v2.6 · m5"). Bump on every change to this script.
-PREVIEW_VERSION = 19
+PREVIEW_VERSION = 20
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'IBKR Unified Analyzer.html'
@@ -562,6 +562,7 @@ rep("</style>", """  /* ── Mobile preview: Ticker tab ── */
     #tab-ticker .stat-badge-value { font-size:16px; white-space:nowrap; }
     #tab-ticker .tk-toolbar select { flex:1; font-size:14px; padding:8px 10px; }
     #tab-ticker .tk-mode { display:flex; }
+    #tab-ticker .tk-cc-body { padding:0 8px 10px; }
     #tab-ticker .tk-mode button { flex:1; font-size:13px; padding:8px 10px; }
     .tk-avg-grid { grid-template-columns:1fr 1fr; gap:8px; }
     .tk-avg { padding:10px 11px; }
