@@ -147,11 +147,23 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
   of open short puts.
 - Averages, each `FIFO avg cost − premium / shares held`: #1 none, #2 `A`, #3 `A+B`, #4 `A+C`, #5 `A+B+C`,
   #6 `A+B+C+D`, #7 `A+B+C+D+E`.
-- Invariants: #1 = FIFO avg cost; #4 = Stocks & CC adjusted avg; #5 = Stocks & CC "if the open calls expire";
-  sum of the "In average" columns = `A+B+C+D+E`; realized of all option groups = Σ `optRealPL` of the ticker.
-  Loading this tab does not move any figure in §6.
+- Mode switch under the ticker dropdown (`TK_MODE`, saved on the device): **Currently held** (default) is
+  everything above. **All Time** counts the whole loaded history of the ticker:
+  - base `#1` = FIFO avg cost − stock `realTotal` / shares held (net cost: a loss on shares sold earlier raises
+    the average, a profit lowers it);
+  - `A` = realized of every short call, `B` = full premium of every open short call, `C` = full `assignBasis`
+    of every assigned short put (also for shares sold since; still 0 when the avg cost is IBKR's basis),
+    `D` = `optRealPL − assignBasis` of every short put (also from before the shares were held), `E` as above.
+    Nothing is greyed. Bought options are still never counted.
+- Invariants: in Currently held #1 = FIFO avg cost; #4 = Stocks & CC adjusted avg; #5 = Stocks & CC "if the open
+  calls expire"; sum of the "In average" columns = `A+B+C+D+E` (both modes); realized of all option groups =
+  Σ `optRealPL` of the ticker. Loading this tab or switching the mode does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-20 (v2.26): no P&L change. Ticker tab (§9, GitHub issue #11 follow-up): `All Time` / `Currently held`
+  switch. All Time counts the realized stock P&L of earlier sales in the base average and every premium on the
+  ticker, also puts from before the shares were held (2026: TSLA #1 $340.92 → $349.94). Mobile preview m19.
 
 - 2026-12-19 (v2.25): no P&L change. Loaded statements are saved on the device (IndexedDB) and open automatically;
   only the way files reach the unchanged pipeline (parse → checkOverlap → mergeSections → processIBKR) changed.

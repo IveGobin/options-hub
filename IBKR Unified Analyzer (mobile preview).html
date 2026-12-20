@@ -497,6 +497,7 @@
   .cc-status.expired { background:rgba(0,200,83,0.1); color:var(--green); }
   /* Ticker tab */
   .tk-toolbar select { min-width:150px; font-size:12px; padding:6px 10px; }
+  .tk-mode { margin:-4px 0 14px; }
   .tk-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
   .tk-sym { font-family:'Space Mono',monospace; font-weight:700; font-size:20px; }
   .tk-desc { color:var(--muted); font-size:12px; }
@@ -763,6 +764,8 @@
     #tab-ticker .stat-badge { min-width:0; padding:10px 12px; }
     #tab-ticker .stat-badge-value { font-size:16px; white-space:nowrap; }
     #tab-ticker .tk-toolbar select { flex:1; font-size:14px; padding:8px 10px; }
+    #tab-ticker .tk-mode { display:flex; }
+    #tab-ticker .tk-mode button { flex:1; font-size:13px; padding:8px 10px; }
     .tk-avg-grid { grid-template-columns:1fr 1fr; gap:8px; }
     .tk-avg { padding:10px 11px; }
     .tk-avg-lbl { font-size:10px; min-height:44px; }
@@ -801,7 +804,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.25 · m18</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.26 · m19</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -1102,6 +1105,7 @@
         <label for="tk-select">Ticker</label>
         <select id="tk-select" onchange="selectTicker(this.value)"></select>
       </div>
+      <div class="ccy-toggle tk-mode" role="group" aria-label="Average price mode" title="Currently held: only the current position counts. All Time: every stock trade and every premium on the ticker counts."><button type="button" data-tkmode="all" onclick="setTickerMode('all')">All Time</button><button type="button" data-tkmode="lot" onclick="setTickerMode('lot')">Currently held</button></div>
       <div id="tk-body"></div>
     </div>
   </div><!-- /tab-ticker -->
@@ -1383,7 +1387,7 @@ function setDisp(c) {
   if (r) renderDashboard(r.data, r.fileName, true);
   else syncDispToggle();
 }
-function syncDispToggle() { document.querySelectorAll('.ccy-toggle button').forEach(b => b.classList.toggle('active', b.dataset.ccy === DISP)); }
+function syncDispToggle() { document.querySelectorAll('.ccy-toggle button[data-ccy]').forEach(b => b.classList.toggle('active', b.dataset.ccy === DISP)); }
 // Header cells tagged data-unit="disp" get "(EUR)" / "(USD)" appended; data-unit="usd" always says USD.
 function applyUnitLabels() {
   document.querySelectorAll('[data-unit]').forEach(el => {
@@ -4676,7 +4680,17 @@ function renderCoveredCalls(data) {
 // held with more and more option premium counted. Informational view, not P&L (OPTIONS_PNL_RULES.md §9):
 // it reads the FIFO book, optRealPL and buildCoveredCalls() and changes no figure.
 // ═══════════════════════════════════════════════════════════════════
-const TK_TIP = 'Informational view, not P&L: the app still books assigned shares at the strike and counts all option premium as realized option P&L. Only premiums from the current position count (since the share count last went from 0 to above 0); greyed rows are older and are listed only. Open options count with their full premium, as if they expire worthless. Bought options are listed but never counted.';
+const TK_TIP = 'Informational view, not P&L: the app still books assigned shares at the strike and counts all option premium as realized option P&L. Currently held: only premiums from the current position count (since the share count last went from 0 to above 0); greyed rows are older and are listed only. All Time: the realized result of every stock sale and every premium on the ticker count, also from before the shares were held. Open options count with their full premium, as if they expire worthless. Bought options are listed but never counted.';
+// Average price mode: 'lot' = currently held (current position only), 'all' = All Time (whole loaded history).
+let TK_MODE = (() => { try { return localStorage.getItem('ibkr_tk_mode') === 'all' ? 'all' : 'lot'; } catch(e) { return 'lot'; } })();
+function syncTickerMode() { document.querySelectorAll('.tk-mode button').forEach(b => b.classList.toggle('active', b.dataset.tkmode === TK_MODE)); }
+function setTickerMode(m) {
+  TK_MODE = m === 'all' ? 'all' : 'lot';
+  try { localStorage.setItem('ibkr_tk_mode', TK_MODE); } catch(e) {}
+  syncTickerMode();
+  const r = window._lastRender;
+  if (r && window._tickerSel) safeRender('Ticker', () => renderTickerDetail(r.data, window._tickerSel));
+}
 
 // Tickers with any activity: held stocks first, then the rest (sold stocks, options only).
 function tickerOptions(data) {
@@ -4689,7 +4703,8 @@ function tickerOptions(data) {
   return { held: all.filter(t => info[t].held), other: all.filter(t => !info[t].held) };
 }
 
-function buildTickerView(data, key) {
+function buildTickerView(data, key, mode) {
+  const all = mode === 'all';
   const s  = (data.stocksTable || []).find(x => x.sym === key) || null;
   // Held shares: the Stocks & CC row gives the current position and the call / assigned put figures,
   // so averages #2–#5 always match that tab (#4 = adjusted avg, #5 = "if the open calls expire").
@@ -4697,7 +4712,9 @@ function buildTickerView(data, key) {
   const held = !!cc;
   const ccy = s ? rowCcy(s) : 'USD';
   const optsOk = ccy === 'USD';   // option premiums are USD; only matched to USD stocks
-  const inLot = d => held && (!cc.fullHistory || (!!d && d >= cc.since));
+  // All Time: every transaction counts; Currently held: only the current position (§8 lot rule).
+  const inLot = d => held && (all || !cc.fullHistory || (!!d && d >= cc.since));
+  const ibkrBasis = !!s && (s.mismatch || s.eurBase);   // avg cost already contains assigned put premium
 
   // ── Stocks: every trade of the FIFO book (assigned shares at the strike) ──
   const stockTrades = ((data.stockTradeMap || {})[key] || []).map(t => {
@@ -4737,7 +4754,8 @@ function buildTickerView(data, key) {
     if (isLong) { longs.push(row); continue; }
     if (p.type === 'C') {
       // Same calls and amounts as Stocks & CC (closed / expired / assigned in the current position).
-      const c = ccCalls[sym];
+      // All Time: every short call on the ticker (realized + full premium of the open ones).
+      const c = all ? (held && optsOk ? row : null) : ccCalls[sym];
       row.inLot = !!c;
       row.closedPart = c ? c.real : 0;
       row.openPart = c && c.open ? c.open.premiumCollected : 0;
@@ -4748,7 +4766,8 @@ function buildTickerView(data, key) {
       // result (bought back, expired) counts net with sign when it was realized in the current position.
       const other = open && !(t && t.hasSub) ? 0 : real - assignPrem;
       const closedIn = optsOk && inLot(open ? closeD : row.closed);
-      row.assignedPart = ccPuts[sym] || 0;
+      // All Time: the full assigned premium (also for shares sold since), unless the avg cost is IBKR's.
+      row.assignedPart = all ? (held && optsOk && !ibkrBasis ? assignPrem : 0) : (ccPuts[sym] || 0);
       row.otherPart = closedIn ? other : 0;
       row.openPart = optsOk && held && open ? open.premiumCollected : 0;
       row.inAvg = row.assignedPart + row.otherPart + row.openPart;
@@ -4760,17 +4779,18 @@ function buildTickerView(data, key) {
   calls.sort(ord); puts.sort(ord); longs.sort(ord);
 
   const sum = (arr, f) => arr.reduce((n, x) => n + (f(x) || 0), 0);
-  const A = cc ? cc.ccReal : 0;                          // closed calls (realized)
-  const B = cc ? cc.openPrem : 0;                        // open calls (full premium)
-  const C = cc ? cc.putPrem : 0;                         // assigned put premium (shares still held)
+  const A = all ? sum(calls, x => x.closedPart) : cc ? cc.ccReal : 0;     // closed calls (realized)
+  const B = all ? sum(calls, x => x.openPart)   : cc ? cc.openPrem : 0;   // open calls (full premium)
+  const C = all ? sum(puts, x => x.assignedPart) : cc ? cc.putPrem : 0;   // assigned put premium
   const D = sum(puts, x => x.otherPart);                 // closed puts, not assigned part (net)
   const E = sum(puts, x => x.openPart);                  // open puts (full premium)
   let levels = [];
   if (held) {
-    const q = cc.s.qty, a0 = cc.s.avgCost;
+    // All Time: the realized result of every stock sale moves the base (net cost of the shares held).
+    const q = cc.s.qty, a0 = cc.s.avgCost - (all ? (cc.s.realTotal || 0) / q : 0);
     const lv = (label, prem) => ({ label, prem, avg: a0 - prem / q });
     levels = [
-      lv('Stock buys &amp; sells only (FIFO)', 0),
+      lv(all ? 'Stock buys &amp; sells only, all time (net cost)' : 'Stock buys &amp; sells only (FIFO)', 0),
       lv('+ closed calls', A),
       lv('+ closed &amp; open calls', A + B),
       lv('+ closed calls + assigned put premium', A + C),
@@ -4781,7 +4801,7 @@ function buildTickerView(data, key) {
   }
   const opt = arr => ({ real: sum(arr, x => x.real), open: sum(arr, x => x.open && x.open.premiumCollected),
     value: sum(arr, x => x.open && x.open.currentValue), unr: sum(arr, x => x.open && x.open.unrPL), inAvg: sum(arr, x => x.inAvg) });
-  return { key, s, cc, held, ccy, optsOk, stockTrades, calls, puts, longs, A, B, C, D, E, levels,
+  return { key, s, cc, held, ccy, optsOk, all, ibkrBasis, base: levels.length ? levels[0].avg : 0, stockTrades, calls, puts, longs, A, B, C, D, E, levels,
     tot: { calls: opt(calls), puts: opt(puts), longs: opt(longs) } };
 }
 
@@ -4797,6 +4817,7 @@ function renderTickerView(data) {
     cur = first ? first.key : all[0];
   }
   window._tickerSel = cur;
+  syncTickerMode();
   const o = t => `<option value="${escHtml(t)}"${t === cur ? ' selected' : ''}>${escHtml(t)}</option>`;
   sel.innerHTML = (held.length ? `<optgroup label="Shares held">${held.map(o).join('')}</optgroup>` : '')
                 + (other.length ? `<optgroup label="No shares held">${other.map(o).join('')}</optgroup>` : '');
@@ -4812,7 +4833,7 @@ function selectTicker(t) {
 function renderTickerDetail(data, key) {
   const box = document.getElementById('tk-body');
   if (!box) return;
-  const v = buildTickerView(data, key);
+  const v = buildTickerView(data, key, TK_MODE);
   const s = v.s, sym = s ? cs(s) : '$', os = '$';
   const pct = x => (x * 100).toFixed(1) + '%';
   const qtyF = x => (+x).toLocaleString(undefined, { maximumFractionDigits: 4 });
@@ -4833,8 +4854,10 @@ function renderTickerDetail(data, key) {
 
   // ── Average price of the shares held ──
   if (v.held) {
-    const c = v.cc, a0 = s.avgCost, last = s.lastPrice;
-    const lotLine = c.fullHistory
+    const c = v.cc, a0 = v.base, last = s.lastPrice;
+    const lotLine = v.all
+      ? `<strong>All Time</strong>: FIFO avg cost ${fmtMoney(s.avgCost, sym)} ${s.realTotal ? `${s.realTotal > 0 ? '−' : '+'} realized stock ${s.realTotal > 0 ? 'profit' : 'loss'} ${fmtMoney(Math.abs(s.realTotal), sym)} / ${qtyF(s.qty)} sh` : '(no realized stock P&amp;L)'} = <strong>${fmtMoney(a0, sym)}</strong>; every premium on the ticker counts, also from before the shares were held.`
+      : c.fullHistory
       ? `Current position since <strong>${c.since}</strong> — only premiums from then on count.`
       : 'Start of the current position is not in the loaded files — all premiums on this ticker count.';
     html += `<div class="tk-group"><div class="stock-tx-title">Average price · <b>${qtyF(s.qty)} sh${last ? ' · last ' + fmtMoney(last, sym) : ''}</b></div>
@@ -4845,7 +4868,7 @@ function renderTickerDetail(data, key) {
         <div class="tk-avg-sub">${i ? `${fmtPnl(l.prem, sym)} premium · ${a0 > 0 && l.prem ? (l.prem > 0 ? '−' : '+') + pct(Math.abs(l.prem / s.qty) / a0) : '±0.0%'} vs #1` : 'no option premium'}${last && l.avg > 0 ? `<br>last price <span style="color:${pnlColor(last - l.avg)}">${fmtPnl((last - l.avg) / l.avg * 100, '')}%</span> vs this avg` : ''}</div>
       </div>`).join('')}</div>
       <div class="cc-note">Premium counted: closed calls ${fmtPnl(v.A, sym)} · open calls ${fmtPnl(v.B, sym)} · assigned put premium ${fmtPnl(v.C, sym)} · closed puts ${fmtPnl(v.D, sym)} · open puts ${fmtPnl(v.E, sym)}.
-        Average = FIFO avg cost − premium / shares held. <span class="info-tip" tabindex="0" title="${escHtml(TK_TIP)}">ⓘ</span></div></div>`;
+        Average = ${v.all ? '(FIFO avg cost − realized stock P&amp;L / shares held)' : 'FIFO avg cost'} − premium / shares held. <span class="info-tip" tabindex="0" title="${escHtml(TK_TIP)}">ⓘ</span></div></div>`;
   } else {
     html += `<div class="cc-note">No shares of ${escHtml(key)} held now, so there is no average price; the transactions and their results are listed below.</div>`;
   }
@@ -4895,7 +4918,7 @@ function renderTickerDetail(data, key) {
   v.calls.forEach(r => { if (r.inAvg) r.parts = `Closed ${fmtPnl(r.closedPart, os)} · open ${fmtPnl(r.openPart, os)}`; });
   const showAvg = v.held && v.optsOk;
   html += optTable('Short calls', v.calls, v.tot.calls, showAvg, '');
-  html += optTable('Short puts', v.puts, v.tot.puts, showAvg, showAvg ? 'Assigned puts count only their premium for the assigned shares still held; puts bought back at a loss raise the average.' : '');
+  html += optTable('Short puts', v.puts, v.tot.puts, showAvg, showAvg ? (v.all ? 'All Time: every put counts, also those from before the shares were held; assigned puts with their full premium; puts bought back at a loss raise the average.' : 'Assigned puts count only their premium for the assigned shares still held; puts bought back at a loss raise the average.') : '');
   html += optTable('Bought options', v.longs, v.tot.longs, false, 'Listed only, not counted in any average.');
   if (!st.length && !s && !v.calls.length && !v.puts.length && !v.longs.length) html += '<div class="tx-empty">No transactions for this ticker.</div>';
   box.innerHTML = html;
