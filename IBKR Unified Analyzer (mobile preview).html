@@ -576,6 +576,10 @@
   table.databar-table tr.databar-group td { padding:10px 10px 6px; font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); background:var(--surface2); font-family:'Space Mono',monospace; font-weight:700; }
   table.databar-table tr.databar-sold .databar-row-inner { opacity:0.55; }
   #stock-databar-tbody:not(.sold-open) tr.databar-sold { display:none; }
+  #opt-databar-tbody tr.databar-folded { display:none; }
+  .databar-year { display:flex; justify-content:space-between; gap:10px; }
+  .databar-year .pos { color:var(--green); }
+  .databar-year .neg { color:var(--red); }
   .databar-toggle { width:100%; padding:0; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }
   .databar-toggle:hover { color:var(--text); }
   .databar-toggle::before { content:'▸'; display:inline-block; width:16px; }
@@ -804,7 +808,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.31 · m24</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.32 · m25</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -5058,6 +5062,20 @@ function _databarSegsHtml(closedVal, openVal, maxAbs) {
   return segs;
 }
 
+// Earlier years are folded into one row with their total; a year folds from April of the next year on, so that the
+// first months of a year still have something to compare with. Opened years stay open until the page is reloaded.
+window._optYearsOpen = window._optYearsOpen || {};
+function toggleOptYear(btn, year) {
+  const open = window._optYearsOpen[year] = !window._optYearsOpen[year];
+  document.querySelectorAll(`#opt-databar-tbody tr[data-year="${year}"]`).forEach(tr => tr.classList.toggle('databar-folded', !open));
+  btn.setAttribute('aria-expanded', open);
+}
+// First year that is always shown, from the end of the statement.
+function optFirstShownYear(data) {
+  const end = new Date(String(data.period || '').split(' - ').pop().trim());
+  if (isNaN(end)) return 0;
+  return end.getMonth() < 3 ? end.getFullYear() - 1 : end.getFullYear();
+}
 function renderOptByMonthDatabar(data) {
   const tbody = document.getElementById('opt-databar-tbody');
   if (!tbody) return;
@@ -5072,14 +5090,24 @@ function renderOptByMonthDatabar(data) {
   });
   const maxAbs = Math.max(...rows.map(r => Math.abs(r.closed) + Math.abs(r.open)), 0.01);
 
+  const firstShown = optFirstShownYear(data), yearOf = r => '20' + r.label.slice(-2);   // label: FEB'26
+  let lastYear = null;
   tbody.innerHTML = rows.map(r => {
+    const year = yearOf(r), folds = +year < firstShown, open = !!window._optYearsOpen[year];
+    let head = '';
+    if (folds && year !== lastYear) {
+      const inYear = rows.filter(x => yearOf(x) === year);
+      const sum = +inYear.reduce((a, x) => a + x.total, 0).toFixed(2);
+      head = `<tr class="databar-group"><td colspan="2"><div class="databar-year"><button type="button" class="databar-toggle" aria-expanded="${open}" onclick="toggleOptYear(this,'${year}')">${year} (${inYear.length} month${inYear.length !== 1 ? 's' : ''})</button><span class="${sum>=0?'pos':'neg'}">${fmtPrem(sum)}</span></div></td></tr>`;
+    }
+    lastYear = year;
     const cls = r.total>=0 ? 'pos' : 'neg';
     const segs = _databarSegsHtml(r.closed, r.open, maxAbs);
     const parts = [];
     if (r.closed !== 0) parts.push(`<span class="b-real${r.closed<0?' neg':''}">Closed ${fmtPrem(r.closed)}</span>`);
     if (r.open   !== 0) parts.push(`<span class="b-open${r.open<0?' neg':''}">Open ${fmtPrem(r.open)}</span>`);
     const breakdown = parts.length>1 ? `<span class="databar-breakdown">${parts.join(' <span style="opacity:0.4">&middot;</span> ')}</span>` : '';
-    return `<tr>
+    return `${head}<tr${folds ? ` data-year="${year}"${open ? '' : ' class="databar-folded"'}` : ''}>
       <td class="databar-label-cell"><div class="databar-row-inner"><span class="databar-label">${escHtml(r.label)}</span></div></td>
       <td><div class="databar-row-inner">
         ${segs}

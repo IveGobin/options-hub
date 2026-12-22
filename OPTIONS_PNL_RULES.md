@@ -178,6 +178,9 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
 
 ## Changelog
 
+- 2026-12-22 (v2.32): no P&L change. Charts tab, options P&L by month: earlier years are folded into one row
+  (total = sum of that year's months, closed + open); a year folds from April of the next year. Mobile preview m25.
+
 - 2026-12-22 (v2.30): no P&L change. The ending NAV of every loaded statement is kept (NAV log, §5a) and used in the
   Portfolio growth chart and the put exposure % chart; older statements covered by a saved one add only their NAV
   instead of being rejected. Mobile preview m23.
