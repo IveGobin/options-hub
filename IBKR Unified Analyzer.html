@@ -578,6 +578,7 @@
   #stock-databar-tbody:not(.sold-open) tr.databar-sold { display:none; }
   #opt-databar-tbody tr.databar-folded { display:none; }
   .databar-year { display:flex; justify-content:space-between; gap:10px; }
+  .databar-year > span { white-space:nowrap; letter-spacing:0; }
   .databar-year .pos { color:var(--green); }
   .databar-year .neg { color:var(--red); }
   .databar-toggle { width:100%; padding:0; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }
@@ -675,7 +676,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.32</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.33</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
