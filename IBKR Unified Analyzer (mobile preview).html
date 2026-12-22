@@ -798,7 +798,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.28 · m21</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.29 · m22</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -2027,6 +2027,15 @@ function processIBKR(sections) {
     book.trades.push(t);
   }
 
+  // Options in EUR for the NAV reconciliation only: what changes when each trade's cash flow is converted at the
+  // rate of its own day instead of the statement rate (the open value stays at the statement rate).
+  let optFxEur = 0;
+  for (const r of getData(sections,'Trades')) {
+    if (r[2]!=='Order' || r[3]!=='Equity and Index Options' || (r[4]||'').trim()==='EUR') continue;
+    const dayRate = fxRateOn((r[itDate]||'').substring(0,10));
+    if (dayRate) optFxEur += (num(r[itProc]) + num(r[itComm])) * (1/dayRate - 1/eurPerRate);
+  }
+
   const stocksTable = [];
   const _stSeen = new Set();
   for (const key of Object.keys(fifoBook)) {
@@ -2101,7 +2110,7 @@ function processIBKR(sections) {
     endCashEUR, endCashUSD, settledCashEUR, settledCashUSD, collateralUSD, collateralBase, totalCashEUR,
     fxEURcash, fxUSDinEUR, eurUsdRate, deposits, totalDeposits, totalFees, totalComm,
     divEur, intEur, accrualEur, whtVal, lendVal, totalInflow, totalDeductions,
-    instrMap, ruCatTotals, fxRealEarlier, mtmByCat,
+    instrMap, ruCatTotals, fxRealEarlier, mtmByCat, optFxEur,
     stockTradeMap,
     organicPL: navEnd - navStart - totalDeposits,
     optByMonth, sortedMonths,
@@ -2952,6 +2961,8 @@ function renderNavFlow(d) {
 
 // Compares the sum of the components shown in the app with the statement's own NAV change
 // (Ending NAV − Starting NAV − net deposits & withdrawals). All amounts EUR; returns null if inputs are missing.
+// Every cash flow counts at the rate of its own day. IBKR's Forex P&L covers only the cash balance, so the currency
+// effect inside stock and option P&L is separate from it and must not be subtracted (OPTIONS_PNL_RULES.md §5a).
 function navReconciliation(d) {
   const fin = v => typeof v === 'number' && isFinite(v);
   if (!fin(d.navStart) || !fin(d.navEnd) || !fin(d.navDeposits)) return null;
@@ -2960,33 +2971,35 @@ function navReconciliation(d) {
   const fig = stockEurFigures(d, 'EUR');   // the check is always done in EUR (base currency)
   const target = d.navEnd - d.navStart - d.navDeposits;
   const stockEur = fig.total;
-  const stockFxEur = fig.fx;
   const forexStmt = d.ruCatTotals && d.ruCatTotals.Forex ? d.ruCatTotals.Forex.total : null;
   const forexAll = forexStmt != null ? forexStmt + (d.fxRealEarlier || 0) : (d.fxRealEarlier || null);
   // Stock and option commissions are already inside their P&L; only currency-conversion commissions are left.
   const forexComm = d.mtmByCat && d.mtmByCat.Forex ? d.mtmByCat.Forex.comm : 0;
   const comps = [
     ['Stocks (realized + unrealized, per-lot FX)', stockEur],
-    ['Options (closed + open unrealized)', ((d.closedNet || 0) + (d.openUnrPL || 0)) / rate],
+    ['Options (closed + open unrealized, FX of each trade day)', ((d.closedNet || 0) + (d.openUnrPL || 0)) / rate + (d.optFxEur || 0)],
     ['Dividends + withholding tax', (d.navDividends || 0) + (d.navWHT || 0)],
     ['Interest', d.navInterest || 0],
     ['Dividend / interest accruals', (d.navDivAcc || 0) + (d.navIntAcc || 0)],
     ['Forex conversion commissions', forexComm],
     ['Fees + sales tax', (d.navOtherFees || 0) + (d.navSalesTax || 0)],
-    ['FX effect (statement Forex P&L, minus the part already in stock P&L; + other FX translations)', (forexAll != null ? forexAll - stockFxEur : 0) + (d.navFX || 0)],
+    ['Forex P&L on cash (statement) + other FX translations', (forexAll || 0) + (d.navFX || 0)],
   ];
   const sum = comps.reduce((a, c) => a + c[1], 0);
   if (!fin(sum) || !fin(target)) return null;
-  return { comps, sum, target, diff: sum - target };
+  // The app uses daily HNB rates and IBKR its own, so a small difference is normal: tolerance 0.2% of the NAV, at least 5.
+  const tol = Math.max(5, Math.abs(d.navEnd) * 0.002);
+  return { comps, sum, target, diff: sum - target, tol };
 }
 function navReconHtml(d) {
   try {
     const r = navReconciliation(d);
     if (!r) return '';
-    const ok = Math.abs(r.diff) <= 5;
-    const tip = r.comps.map(c => c[0] + ': ' + dPnl(c[1], 'EUR')).join('\n') + '\nΣ components: ' + dPnl(r.sum, 'EUR') + '\nStatement ΔNAV (Ending − Starting − net deposits): ' + dPnl(r.target, 'EUR');
+    const ok = Math.abs(r.diff) <= r.tol;
+    const tip = r.comps.map(c => c[0] + ': ' + dPnl(c[1], 'EUR')).join('\n') + '\nΣ components: ' + dPnl(r.sum, 'EUR') + '\nStatement ΔNAV (Ending − Starting − net deposits): ' + dPnl(r.target, 'EUR') +
+      '\nTolerance: ' + dMoney(r.tol, 'EUR') + ' (0.2% of the NAV). The app uses daily HNB exchange rates, IBKR its own, so a small difference is normal.';
     return `<div class="nav-recon"><span style="font-family:'Space Mono',monospace;font-size:11px;color:var(--muted);">App components ${dPnl(r.sum, 'EUR')} vs statement ΔNAV ${dPnl(r.target, 'EUR')} · difference ${dPnl(r.diff, 'EUR')}</span>
-      <span class="verify-badge ${ok ? 'ok' : 'warn'}" title="${escHtml(tip)}">${ok ? '✓ within ' + dMoney(5, 'EUR', 0) : '⚠ differs by ' + dMoney(Math.abs(r.diff), 'EUR')} ⓘ</span></div>`;
+      <span class="verify-badge ${ok ? 'ok' : 'warn'}" title="${escHtml(tip)}">${ok ? '✓ within ' + dMoney(r.tol, 'EUR', 0) : '⚠ differs by ' + dMoney(Math.abs(r.diff), 'EUR')} ⓘ</span></div>`;
   } catch (e) { console.warn('NAV reconciliation skipped:', e); return ''; }
 }
 

@@ -77,6 +77,12 @@ update this file (incl. the changelog) in the same change.**
 
 - Reconciliation: stock and option P&L are already net of commissions, so only Forex conversion commissions
   are added (never the total `Commissions` line of Change in NAV).
+- Reconciliation, exchange rates: every USD cash flow counts at the rate of its own day, open values at the statement
+  rate. Stocks = per-lot EUR result; options = USD result at the statement rate + `optFxEur`
+  (Σ (proceeds + commission) × (1 / day rate − 1 / statement rate) over all option trades). IBKR's Forex P&L covers
+  only the cash balance, so it is added in full: never subtract the currency effect of stocks from it.
+  `optFxEur` is used only here; option P&L shown in EUR elsewhere still uses the statement rate.
+- Reconciliation tolerance: 0.2% of the ending NAV, at least €5 (the app uses daily HNB rates, IBKR its own).
 - R&U is kept from the newest statement only; Forex P&L = newest Forex total + Forex **realized** of the earlier ones.
 - MtM breakdown comes from `Mark-to-Market Performance Summary` (position + transaction) summed over all files.
 - Dividends, interest, withholding tax and fees come from Change in NAV (summed over all files). SYEP income is
@@ -96,7 +102,8 @@ Run the app with both statements loaded (2025 + 2026) and check:
 4. `MOD1 20NOV26 135 P` premium (+448.95) is in Nov '26 open premium, not in Sep '26.
 5. Assigned shares show the strike as cost (EOSE lot 2026-10-12: $3.50/sh).
 6. Sum of the profit column of the closed detail table = `closedNet` (statements to Oct 22, 2026: +$23,060.57).
-7. The MtM breakdown adds up to Change in NAV's Mark-to-Market with no `Other` row; reconciliation difference ≈ +€17.43.
+7. The MtM breakdown adds up to Change in NAV's Mark-to-Market with no `Other` row; reconciliation difference
+   ≈ +€16.25 (statements to Oct 22, 2026) and ≈ −€56.70 (to Dec 21, 2026), both within the tolerance.
 
 ## 7. Known pitfalls
 
@@ -163,6 +170,10 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
   Σ `optRealPL` of the ticker. Loading this tab or switching the mode does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-22 (v2.29): no P&L change. NAV reconciliation (§5a): options at the rate of each trade day, currency effect
+  of stocks no longer subtracted from the Forex P&L, tolerance 0.2% of the NAV. The two errors cancelled out in the
+  October statement (+€17.43) but not in the December one (−€962.57). Mobile preview m22.
 
 - 2026-12-20 (v2.28): no P&L change. `Stocks & CC` tab removed; its figures are covered by the Ticker tab
   (averages per ticker, covered calls card). `buildCoveredCalls` stays (§8) without the fields only that tab used.
