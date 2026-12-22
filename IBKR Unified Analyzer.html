@@ -78,6 +78,7 @@
   }
   .btn-upload:hover { opacity:0.82; }
   .drop-hint { font-size:12px; color:var(--muted); max-width:420px; text-align:center; line-height:1.6; z-index:1; }
+  #dash-msg .info-msg { margin:12px 24px 0; padding:10px 14px; border:1px solid var(--border); border-radius:8px; font-size:12px; color:var(--muted); line-height:1.5; }
   #error-box .error-msg, #dash-msg .error-msg {
     background:rgba(255,71,87,0.12); border:1px solid rgba(255,71,87,0.3); color:var(--red);
     border-radius:10px; padding:12px 16px; font-size:13px; margin-top:8px; max-width:500px;
@@ -665,7 +666,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.29</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.30</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -2216,6 +2217,15 @@ function parseNavJson(jsonRes) {
   pts.sort((a, b) => a.ts - b.ts);
   return pts.length ? { ccy, points: pts } : null;
 }
+function getPeriodStart(sections) {
+  const row = getData(sections, 'Statement').find(r => r[2] === 'Period');
+  const t = row ? new Date(row[3].split(' - ')[0].trim()).getTime() : NaN;
+  return isNaN(t) ? 0 : t;
+}
+function stmtAcct(sections) {
+  const row = getData(sections, 'Account Information').find(r => r[2] === 'Account');
+  return row ? row[3] : '';
+}
 function stmtEndNav(sections) {
   const cols = colMap(sections, 'Net Asset Value');
   const iCur = ci(cols, 'current total', 6);
@@ -2240,7 +2250,8 @@ function checkOverlap(parsed) {
 
 // The existing processing, unchanged: parseIBKR → checkOverlap → mergeSections → processIBKR → renderDashboard.
 // csvRes / jsonRes: [{name, text, sections?}] (sections: already parsed, saves a second parse). Throws on any error.
-function buildDashboard(csvRes, jsonRes) {
+// navLog: ending NAVs kept from every statement ever loaded (see NAV LOG below).
+function buildDashboard(csvRes, jsonRes, navLog = []) {
   // Optional NAV history (.json): kept apart from the statements; without it nothing changes.
   let navHist = null;
   if (jsonRes.length) navHist = parseNavJson(jsonRes);
@@ -2260,16 +2271,27 @@ function buildDashboard(csvRes, jsonRes) {
   const data = processIBKR(merged);
   // Each statement's own ending NAV (base currency) — used to cross-check the NAV history.
   data.stmtEnds = parsed.map(p => ({ end: p.periodEnd, nav: stmtEndNav(p.sections), name: p.name })).filter(x => x.end && x.nav !== null);
+  // Plus the kept NAVs of replaced statements, within the loaded period. One account only: NAVs of several accounts do not mix.
+  const accts = new Set(parsed.map(p => stmtAcct(p.sections)));
+  data.oneAccount = accts.size === 1;
+  if (data.oneAccount) {
+    const from = Math.min(...parsed.map(p => getPeriodStart(p.sections))), to = parsed[parsed.length - 1].periodEnd;
+    navLog.filter(x => accts.has(x.acct)).forEach(x => {
+      const t = new Date(x.date + 'T00:00:00').getTime();
+      if (t >= from && t <= to && !data.stmtEnds.some(s => s.end === t)) data.stmtEnds.push({ end:t, nav:x.nav, name:x.name, kept:true });
+    });
+    data.stmtEnds.sort((a, b) => a.end - b.end);
+  }
   data.navHist = navHist;
   renderDashboard(data, label);
 }
 
 // ═══════════════════════════════════════════════════════════════════
 // ON-DEVICE STORAGE (IndexedDB) — statements stay in this browser, nothing is sent anywhere.
-// Store "files": {id, kind:'csv'|'json', name, text, acct, period, from, to, addedAt}; store "meta": FX table copy.
+// Store "files": {id, kind:'csv'|'json', name, text, acct, period, from, to, addedAt}; store "meta": FX table copy, NAV log.
 // ═══════════════════════════════════════════════════════════════════
 const IDB_NAME = 'ibkr-analyzer', IDB_FILES = 'files', IDB_META = 'meta';
-let _idbPromise = null, _idbOK = null, _savedSorted = [];
+let _idbPromise = null, _idbOK = null, _savedSorted = [], _savedNavLog = [];
 function idbOpen() {
   if (!_idbPromise) _idbPromise = new Promise((resolve, reject) => {
     let req;
@@ -2304,12 +2326,14 @@ function idbTx(stores, mode, fn) {
 }
 function idbGetAll() { return idbTx([IDB_FILES], 'readonly', tx => tx.objectStore(IDB_FILES).getAll()); }
 // All changes of one load in a single transaction: either all of them are saved or none.
-function idbApply({ clear = false, remove = [], put = [] }) {
-  return idbTx([IDB_FILES], 'readwrite', tx => {
+// navLog: the complete new NAV log (null = leave it as it is).
+function idbApply({ clear = false, remove = [], put = [], navLog = null }) {
+  return idbTx([IDB_FILES, IDB_META], 'readwrite', tx => {
     const st = tx.objectStore(IDB_FILES);
     if (clear) st.clear();
     remove.forEach(id => st.delete(id));
     put.forEach(r => st.put(r));
+    if (navLog) tx.objectStore(IDB_META).put(navLog, 'navLog');
   });
 }
 function idbMetaGet(key) { return idbTx([IDB_META], 'readonly', tx => tx.objectStore(IDB_META).get(key)).catch(() => null); }
@@ -2347,24 +2371,56 @@ function storedRecord(r) {
   const { id, kind, name, text, acct, period, from, to, addedAt } = r;
   return { id, kind, name, text, acct: acct || '', period: period || '', from: Number(from) || 0, to: Number(to) || 0, addedAt: Number(addedAt) || Date.now() };
 }
+
+// ── NAV LOG ── ending NAV of every statement ever loaded: [{acct, date:'YYYY-MM-DD', nav, name}], one per account and day.
+// It stays when a statement is replaced by a newer one. Base currency (EUR), read from the statement, never estimated.
+const NAV_LOG_OK = x => !!x && typeof x.acct === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && typeof x.nav === 'number' && isFinite(x.nav);
+// Read errors are thrown (not treated as an empty log), so a failed read can never overwrite the log.
+function navLogGet() {
+  return idbTx([IDB_META], 'readonly', tx => tx.objectStore(IDB_META).get('navLog')).then(a => Array.isArray(a) ? a.filter(NAV_LOG_OK) : []);
+}
+// Adds points; a later one replaces the same account and day.
+function navLogMerge(log, points) {
+  const m = new Map(log.map(x => [x.acct + '|' + x.date, x]));
+  points.forEach(x => m.set(x.acct + '|' + x.date, x));
+  return [...m.values()].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+function navLogPoints(csvRecs) {
+  return csvRecs.map(r => {
+    if (!r.sections) r.sections = parseIBKR(r.text);
+    return { acct: r.acct || '', date: new Date(r.to).toISOString().substring(0, 10), nav: stmtEndNav(r.sections), name: r.name };
+  }).filter(NAV_LOG_OK);
+}
+// Saved statements whose NAV is not in the log yet (saved before v2.30, or an older backup).
+function navLogMissing(log, csvRecs) {
+  const have = new Set(log.map(x => x.acct + '|' + x.date));
+  return navLogPoints(csvRecs.filter(r => !have.has((r.acct || '') + '|' + new Date(r.to).toISOString().substring(0, 10))));
+}
+// Statements picked together: one that lies inside another of the same account only gives its NAV.
+function splitCovered(recs) {
+  const inside = (a, b) => a !== b && a.acct === b.acct && b.from <= a.from && b.to >= a.to && (b.from < a.from || b.to > a.to);
+  const navOnly = recs.filter(a => recs.some(b => inside(a, b)));
+  return { full: recs.filter(r => !navOnly.includes(r)), navOnly };
+}
+
 const fmtSavedPeriod = r => r.period || '—';
 
 // Overlap rules against the saved statements (same account only, periods inclusive by day). Returns the ids to
-// delete; throws (nothing is changed) when a new statement lies inside a saved one or overlaps it partly.
+// delete and the new statements that lie inside a saved one (only their NAV is kept); throws (nothing is changed)
+// when a new statement overlaps a saved one partly.
 function planMerge(stored, newCsv, newJson) {
-  const remove = new Set();
+  const remove = new Set(), navOnly = new Set();
   for (const n of newCsv) for (const s of stored) {
     if (s.kind !== 'csv' || s.acct !== n.acct || remove.has(s.id)) continue;
     if (s.id === n.id) { remove.add(s.id); continue; }                       // same statement again: replace
     if (!(n.from <= s.to && s.from <= n.to)) continue;                         // no overlap: keep both
     if (n.from <= s.from && n.to >= s.to) { remove.add(s.id); continue; }      // new covers saved: replace
-    if (s.from <= n.from && s.to >= n.to)
-      throw new Error(`${n.name} (${n.period}) was not added: the saved statement ${s.name} (${s.period}) already covers these days. Nothing was changed.`);
+    if (s.from <= n.from && s.to >= n.to) { navOnly.add(n); continue; }        // saved covers new: keep its NAV only
     throw new Error(`${n.name} (${n.period}) partly overlaps the saved statement ${s.name} (${s.period}). Statements cannot be merged partially, because NAV, Change in NAV and Cash Report are totals for the whole period. Load a statement that covers the whole saved period, or one that starts after it ends. Nothing was changed.`);
   }
   // A new NAV history replaces the saved one(s): two histories would repeat the same days.
   if (newJson.length) stored.forEach(s => { if (s.kind === 'json') remove.add(s.id); });
-  return [...remove];
+  return { remove: [...remove], navOnly: [...navOnly] };
 }
 
 // ── Loading files ──
@@ -2385,6 +2441,11 @@ function showError(msg) {
 }
 function dashWarn(msg) { document.getElementById('dash-msg').insertAdjacentHTML('beforeend', '<div class="error-msg">⚠ ' + escHtml(msg) + '</div>'); }
 
+function dashInfo(msg) { document.getElementById('dash-msg').insertAdjacentHTML('beforeend', '<div class="info-msg">ⓘ ' + escHtml(msg) + '</div>'); }
+function navOnlyInfo(recs) {
+  if (recs.length) dashInfo('Only the ending NAV was taken from ' + recs.map(r => r.name + ' (' + r.period + ')').join(', ') + ', because another statement already covers these days. The NAV is used in the Portfolio growth chart.');
+}
+
 // New files: merged with the saved ones by the overlap rules, the dashboard is built from the final set and only
 // then are the changes saved. On any error the saved files stay as they were.
 async function loadFiles(files) {
@@ -2399,23 +2460,33 @@ async function loadFiles(files) {
     }
     const jsonRes = picked.filter(r => isNavJsonFile(r));
     const csvRes  = picked.filter(r => !isNavJsonFile(r));
-    const newCsv = csvRes.map(r => {
+    const pickedCsv = csvRes.map(r => {
       const sections = parseIBKR(r.text);
       if (!getData(sections, 'Statement').length) throw new Error(r.name + ' is not an IBKR Activity Statement CSV.');
       return csvRecord(r, sections);
     });
-    checkOverlap(newCsv);
-    if (!(await storageReady())) { buildDashboard(newCsv, jsonRes); return; }   // no storage: as before
+    const split = splitCovered(pickedCsv), picks = split.full;
+    checkOverlap(picks);
+    if (!(await storageReady())) {   // no storage: only shown
+      buildDashboard(picks, jsonRes, navLogPoints(pickedCsv));
+      navOnlyInfo(split.navOnly);
+      return;
+    }
     const newJson = jsonRes.map(navRecord);
     const stored = await idbGetAll();
-    const remove = planMerge(stored, newCsv, newJson);
+    const oldLog = await navLogGet();
+    const plan = planMerge(stored, picks, newJson), remove = plan.remove;
+    const newCsv = picks.filter(n => !plan.navOnly.includes(n)), navOnly = split.navOnly.concat(plan.navOnly);
+    // Saved statements first (also those replaced now), then the new ones; full statements win over NAV-only ones.
+    const navLog = navLogMerge(navLogMerge(oldLog, navLogMissing(oldLog, stored.filter(s => s.kind === 'csv'))), navLogPoints(navOnly.concat(newCsv)));
     const kept = stored.filter(s => !remove.includes(s.id));
     const finalCsv  = kept.filter(s => s.kind === 'csv').concat(newCsv);
     const finalJson = kept.filter(s => s.kind === 'json').concat(newJson);
     if (!finalCsv.length) throw new Error('Select the IBKR CSV statement(s) together with the NAV .json file (no statements are saved on this device yet).');
-    buildDashboard(finalCsv, finalJson);
+    buildDashboard(finalCsv, finalJson, navLog);
+    navOnlyInfo(navOnly);
     try {
-      await idbApply({ remove, put: newCsv.concat(newJson).map(storedRecord) });
+      await idbApply({ remove, put: newCsv.concat(newJson).map(storedRecord), navLog });
       requestPersist();
     } catch (e) {
       dashWarn('The files are shown but could not be saved on this device (' + (e && e.message || e) + ').');
@@ -2433,7 +2504,12 @@ async function openSaved() {
     const csv = recs.filter(r => r.kind === 'csv'), json = recs.filter(r => r.kind === 'json');
     if (!csv.length) { renderSavedList(); return; }
     await _fxReady;
-    buildDashboard(csv, json);
+    let log = [], add = [], logRead = true;
+    try { log = await navLogGet(); } catch (e) { logRead = false; }
+    add = navLogMissing(log, csv);
+    log = navLogMerge(log, add);
+    buildDashboard(csv, json, log);
+    if (add.length && logRead) await idbApply({ navLog: log }).catch(() => {});
   } catch (err) {
     showError('The saved statements could not be opened: ' + (err && err.message || err) + ' Delete the file that causes it (✕ below) or add a new statement.');
   }
@@ -2452,6 +2528,7 @@ async function renderSavedList(status) {
   }
   let recs = [];
   try { recs = await idbGetAll(); } catch (e) {}
+  try { _savedNavLog = await navLogGet(); } catch (e) { _savedNavLog = []; }
   _savedSorted = recs.filter(r => r.kind === 'csv').sort((a, b) => b.to - a.to || b.from - a.from)
     .concat(recs.filter(r => r.kind !== 'csv').sort((a, b) => b.to - a.to));
   const hasCsv = recs.some(r => r.kind === 'csv'), n = recs.length;
@@ -2464,6 +2541,13 @@ async function renderSavedList(status) {
     </li>`).join('');
   box.innerHTML = `<div class="saved-title">Saved on this device (${n})</div>
     ${n ? `<ul class="saved-list">${items}</ul>` : '<div class="saved-empty">Nothing saved yet. Statements you load are kept in this browser only (nothing is uploaded) and open automatically next time.</div>'}
+    ${_savedNavLog.length ? `<div class="saved-item" style="margin-top:8px;">
+      <div class="saved-item-main">
+        <div class="saved-name"><span class="saved-kind">NAV</span>Ending NAVs from loaded statements</div>
+        <div class="saved-meta">${_savedNavLog.length} point${_savedNavLog.length > 1 ? 's' : ''} · ${_savedNavLog[0].date}${_savedNavLog.length > 1 ? ' – ' + _savedNavLog[_savedNavLog.length - 1].date : ''}</div>
+      </div>
+      <button class="saved-del" data-navlog="1" title="Delete these NAV points from this device" aria-label="Delete the ending NAVs">✕</button>
+    </div>` : ''}
     ${status ? `<div class="saved-note">${escHtml(status)}</div>` : ''}
     <div class="saved-actions">
       <button class="btn-upload" onclick="openSaved()"${hasCsv ? '' : ' disabled'}>Open dashboard</button>
@@ -2475,6 +2559,12 @@ async function renderSavedList(status) {
 document.getElementById('saved-card').addEventListener('click', async e => {
   const b = e.target.closest('.saved-del');
   if (!b) return;
+  if (b.dataset.navlog) {
+    if (!confirm('Delete the ' + _savedNavLog.length + ' ending NAVs kept from loaded statements? Those of the statements still saved are read again when the dashboard opens.')) return;
+    try { await idbApply({ navLog: [] }); clearError(); } catch (err) { showError('Could not delete: ' + (err && err.message || err)); return; }
+    renderSavedList();
+    return;
+  }
   const r = _savedSorted[+b.dataset.i];
   if (!r || !confirm('Delete ' + r.name + ' from this device?')) return;
   try { await idbApply({ remove: [r.id] }); clearError(); } catch (err) { showError('Could not delete: ' + (err && err.message || err)); return; }
@@ -2482,8 +2572,8 @@ document.getElementById('saved-card').addEventListener('click', async e => {
 });
 async function deleteAllSaved() {
   const n = _savedSorted.length;
-  if (!n || !confirm('Delete all ' + n + ' files saved on this device?')) return;
-  try { await idbApply({ clear: true }); clearError(); } catch (err) { showError('Could not delete: ' + (err && err.message || err)); return; }
+  if (!n || !confirm('Delete all ' + n + ' files saved on this device' + (_savedNavLog.length ? ', and the ' + _savedNavLog.length + ' ending NAVs kept from loaded statements' : '') + '?')) return;
+  try { await idbApply({ clear: true, navLog: [] }); clearError(); } catch (err) { showError('Could not delete: ' + (err && err.message || err)); return; }
   window._lastRender = null;
   renderSavedList();
 }
@@ -2501,7 +2591,7 @@ function backupSaved() {
   if (!_savedSorted.length) return;
   const d = new Date(), p2 = x => String(x).padStart(2, '0');
   const fname = `ibkr-analyzer-backup-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.json`;
-  const json = JSON.stringify({ ibkrAnalyzerBackup: 1, exported: d.toISOString(), files: _savedSorted.map(storedRecord) });
+  const json = JSON.stringify({ ibkrAnalyzerBackup: 1, exported: d.toISOString(), files: _savedSorted.map(storedRecord), navLog: _savedNavLog });
   const blob = new Blob([json], { type: 'application/json' });
   const touch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
   let file = null;
@@ -2521,11 +2611,13 @@ async function restoreBackup(r) {
   if (!doc.files.every(valid)) throw new Error(r.name + ' is damaged: some saved files are incomplete. Nothing was changed.');
   const files = doc.files.map(storedRecord);
   if (!files.some(f => f.kind === 'csv')) throw new Error(r.name + ' contains no statements. Nothing was changed.');
+  const bakLog = Array.isArray(doc.navLog) ? doc.navLog.filter(NAV_LOG_OK) : [];   // missing in backups made before v2.30
   await _fxReady;
-  if (!(await storageReady())) { buildDashboard(files.filter(f => f.kind === 'csv'), files.filter(f => f.kind === 'json')); return; }
+  if (!(await storageReady())) { buildDashboard(files.filter(f => f.kind === 'csv'), files.filter(f => f.kind === 'json'), bakLog); return; }
   const n = (await idbGetAll()).length;
   if (n && !confirm(`Replace the ${n} files saved on this device with the ${files.length} files from the backup?`)) return;
-  await idbApply({ clear: true, put: files });
+  // The files are replaced; the NAV points are joined (backup wins), so an older backup does not lose newer points.
+  await idbApply({ clear: true, put: files, navLog: navLogMerge(await navLogGet(), bakLog) });
   requestPersist();
   await openSaved();
 }
@@ -2983,7 +3075,9 @@ function navTimeline(data) {
     shape.push({ t: end > t0 && end < t ? Math.max(end, shape[shape.length-1].t + 1) : t, v: e.navSeries[i] - e.depSeries[i] });
   });
   const official = ((data.navHist && data.navHist.points) || []).map(h => ({ t:h.ts, nav:h.nav }));
-  const add = (t, nav) => { if (isFinite(t) && t && !official.some(o => Math.abs(o.t - t) <= 3*DAY)) official.push({ t, nav }); };
+  // A .json point within 3 days wins over a statement; statements only exclude each other on the same day.
+  const nJson = official.length;
+  const add = (t, nav) => { if (isFinite(t) && t && !official.some((o, i) => i < nJson ? Math.abs(o.t - t) <= 3*DAY : o.t === t)) official.push({ t, nav }); };
   (data.stmtEnds || []).forEach(x => add(x.end, x.nav));
   add(end, data.navEnd);
   if (!official.some(o => o.t < t0)) add(t0, depAt(t0 - 1));
@@ -3017,8 +3111,9 @@ function renderNavGrowthChart(data) {
   const setLegend = t => { if (legendEl) { legendEl.dataset.base = t; legendEl.textContent = t + ' (' + DISP + ')'; } };
   const hist = (data.navHist && data.navHist.points) || [];
 
-  if (!hist.length) {
-    // ── No NAV history: unchanged estimated monthly chart ──
+  const navAt = data.oneAccount !== false ? navTimeline(data) : null;
+  if (!navAt || (!hist.length && !(data.stmtEnds || []).length)) {
+    // ── No actual NAV (or several accounts): estimated monthly chart ──
     setLegend('Portfolio value (estimated)');
     if (noteEl) noteEl.innerHTML = noteEl.dataset.orig;
     if (checkEl) checkEl.innerHTML = '';
@@ -3026,21 +3121,23 @@ function renderNavGrowthChart(data) {
     return;
   }
 
-  // ── With NAV history (.json): actual values on a real time axis ──
+  // ── Actual values (.json history and ending NAVs of the statements) on a real time axis, estimates between them ──
   // Month m's estimate is the value at the END of m → plotted at the 1st of the next month.
   const DAY = 86400000;
   const monthEndTs = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 1).getTime(); };
-  const firstTs = hist[0].ts, lastTs = hist[hist.length - 1].ts;
+  const firstTs = hist.length ? hist[0].ts : Infinity, lastTs = hist.length ? hist[hist.length - 1].ts : -Infinity;
+  const lastEnd = Math.max(...(data.stmtEnds || []).map(s => s.end), lastTs);
   const pts = hist.map(h => ({ x:h.ts, y:h.nav, src:'json' }));
   // Statement ending NAVs are official too; add them unless the history already has a point within 3 days.
   (data.stmtEnds || []).forEach(se => {
-    if (!pts.some(p => Math.abs(p.x - se.end) <= 3*DAY)) pts.push({ x:se.end, y:se.nav, src:'statement' });
+    if (!hist.some(h => Math.abs(h.ts - se.end) <= 3*DAY)) pts.push({ x:se.end, y:se.nav, src:'statement' });
   });
-  // Estimated month-ends only where the history has no coverage (before its first / after its last point).
+  // Estimated month-ends only where the .json history has no coverage (before its first / after its last point) and up to
+  // the last actual value. navTimeline bends the estimate so that it passes through every actual value.
   sortedMonths.forEach((m, i) => {
     const t = monthEndTs(m);
-    if (t < firstTs - 16*DAY || t > lastTs + 16*DAY) {
-      if (!pts.some(p => Math.abs(p.x - t) <= 3*DAY)) pts.push({ x:t, y:navSeries[i], src:'est' });
+    if (t < lastEnd && (!hist.length || t < firstTs - 16*DAY || t > lastTs + 16*DAY)) {
+      if (!pts.some(p => Math.abs(p.x - t) <= 3*DAY)) pts.push({ x:t, y:navAt(t).nav, src:'est' });
     }
   });
   pts.sort((a, b) => a.x - b.x);
@@ -3057,7 +3154,7 @@ function renderNavGrowthChart(data) {
 
   // Cross-check the history against each statement's ending NAV.
   const fmtD = t => new Date(t).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
-  const checks = (data.stmtEnds || []).map(se => {
+  const checks = (hist.length ? data.stmtEnds || [] : []).filter(se => !se.kept || hist.some(h => Math.abs(h.ts - se.end) <= 3*DAY)).map(se => {
     const near = hist.filter(h => Math.abs(h.ts - se.end) <= 3*DAY).sort((a, b) => Math.abs(a.ts - se.end) - Math.abs(b.ts - se.end))[0];
     if (!near) return `<span style="color:var(--muted)">· ${fmtD(se.end)}: no NAV history point within 3 days of the statement end — not checked</span>`;
     const pct = se.nav ? (near.nav - se.nav) / Math.abs(se.nav) * 100 : 0;
@@ -3067,9 +3164,10 @@ function renderNavGrowthChart(data) {
   if (checkEl) checkEl.innerHTML = checks.join('<br>');
 
   const nEst = pts.filter(p => p.src === 'est').length;
-  setLegend('Portfolio value (actual NAV)');
-  if (noteEl) noteEl.innerHTML = `Solid points: your NAV history file (${hist.length} points) and the statements' ending NAV.` +
-    (nEst ? ` Hollow points / dashed line: ${nEst} month-end${nEst > 1 ? 's' : ''} without NAV history, estimated as before (period mark-to-market spread by trading activity).` : '') +
+  const nStmt = pts.filter(p => p.src === 'statement').length;
+  setLegend(nEst ? 'Portfolio value (actual NAV, dashed = estimate)' : 'Portfolio value (actual NAV)');
+  if (noteEl) noteEl.innerHTML = `Solid points: ${hist.length ? `your NAV history file (${hist.length} points) and ` : ''}the ending NAV of the statements loaded so far (${nStmt}).` +
+    (nEst ? ` Hollow points / dashed line: ${nEst} month-end${nEst > 1 ? 's' : ''} without an actual NAV, estimated from trading activity and fitted to the actual values. Each statement you load adds its ending NAV; older ones can be added too, all at once.` : '') +
     ` Net deposits step on the exact deposit dates.`;
 
   const monthLbl = t => new Date(t).toLocaleString('en-US', { month:'short', year:'2-digit' });

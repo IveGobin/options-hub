@@ -87,7 +87,14 @@ update this file (incl. the changelog) in the same change.**
 - MtM breakdown comes from `Mark-to-Market Performance Summary` (position + transaction) summed over all files.
 - Dividends, interest, withholding tax and fees come from Change in NAV (summed over all files). SYEP income is
   posted inside Interest: it is shown as lending and taken out of interest.
-- Statements of one account with overlapping periods are rejected when loading.
+- Statements of one account that partly overlap are rejected when loading. One that lies completely inside another
+  (saved or picked together) gives only its ending NAV; its trades are never counted.
+- NAV log (`navLog`, IndexedDB store `meta`, also in backups): ending NAV of every statement ever loaded, one point per
+  account and day (the last one loaded wins). It stays when a statement is replaced. `buildDashboard` adds the points
+  of the loaded account inside the loaded period to `data.stmtEnds` (`kept: true`); with several accounts it adds none.
+- Portfolio growth chart and put exposure % use `navTimeline`: actual NAVs (`.json` history first, a statement within
+  3 days of a `.json` point is left out; then `stmtEnds`), estimates between them fitted through every actual value.
+  These NAV points are never used in P&L or in the reconciliation.
 
 ## 6. Invariants — check after every change
 
@@ -170,6 +177,10 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
   Σ `optRealPL` of the ticker. Loading this tab or switching the mode does not move any figure in §6.
 
 ## Changelog
+
+- 2026-12-22 (v2.30): no P&L change. The ending NAV of every loaded statement is kept (NAV log, §5a) and used in the
+  Portfolio growth chart and the put exposure % chart; older statements covered by a saved one add only their NAV
+  instead of being rejected. Mobile preview m23.
 
 - 2026-12-22 (v2.29): no P&L change. NAV reconciliation (§5a): options at the rate of each trade day, currency effect
   of stocks no longer subtracted from the Forex P&L, tolerance 0.2% of the NAV. The two errors cancelled out in the
