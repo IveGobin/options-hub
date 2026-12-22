@@ -575,6 +575,11 @@
   .databar-row-inner { position:relative; display:flex; align-items:center; padding:8px 10px; min-height:40px; box-sizing:border-box; }
   table.databar-table tr.databar-group td { padding:10px 10px 6px; font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); background:var(--surface2); font-family:'Space Mono',monospace; font-weight:700; }
   table.databar-table tr.databar-sold .databar-row-inner { opacity:0.55; }
+  #stock-databar-tbody:not(.sold-open) tr.databar-sold { display:none; }
+  .databar-toggle { width:100%; padding:0; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }
+  .databar-toggle:hover { color:var(--text); }
+  .databar-toggle::before { content:'▸'; display:inline-block; width:16px; }
+  .databar-toggle[aria-expanded="true"]::before { content:'▾'; }
   .databar-label-cell { width:90px; vertical-align:top; padding-top:8px; }
   .databar-posval { display:block; font-size:10px; font-weight:400; color:var(--muted); margin-top:1px; }
   .databar-seg { position:absolute; top:4px; bottom:4px; border-radius:4px; }
@@ -799,7 +804,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.30 · m23</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.31 · m24</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -5084,6 +5089,12 @@ function renderOptByMonthDatabar(data) {
   }).join('');
 }
 
+// Fully sold stocks are hidden by default; the group row opens them and the choice stays until the page is reloaded.
+function toggleSoldDatabar(btn) {
+  window._soldDatabarOpen = !window._soldDatabarOpen;
+  document.getElementById('stock-databar-tbody').classList.toggle('sold-open', window._soldDatabarOpen);
+  btn.setAttribute('aria-expanded', window._soldDatabarOpen);
+}
 function renderStockPLDatabar(data) {
   const tbody = document.getElementById('stock-databar-tbody');
   if (!tbody) return;
@@ -5096,12 +5107,13 @@ function renderStockPLDatabar(data) {
   const rows = fig.rows.map(x => ({ label:x.row.sym, held:x.row.held, valueEur:x.row.valueEur||0, real:x.real, unr:x.unr, total:x.total }));
   const maxAbs = Math.max(...rows.map(r => Math.abs(r.real) + Math.abs(r.unr)), 0.01);
 
+  tbody.classList.toggle('sold-open', !!window._soldDatabarOpen);
   let grp = null, html = '';
   rows.forEach(r => {
     if (r.held !== grp) {
       grp = r.held;
       const n = rows.filter(x => x.held === r.held).length;
-      html += `<tr class="databar-group"><td colspan="2">${r.held ? `Open positions — still held (${n})` : `Closed positions — fully sold (${n})`}</td></tr>`;
+      html += `<tr class="databar-group"><td colspan="2">${r.held ? `Open positions — still held (${n})` : `<button type="button" class="databar-toggle" aria-expanded="${!!window._soldDatabarOpen}" onclick="toggleSoldDatabar(this)">Closed positions — fully sold (${n})</button>`}</td></tr>`;
     }
     const cls = r.total>=0 ? 'pos' : 'neg';
     const segs = _databarSegsHtml(r.real, r.unr, maxAbs);
