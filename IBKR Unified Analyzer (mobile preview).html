@@ -809,7 +809,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.33 · m26</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.34 · m27</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -2744,7 +2744,8 @@ function backupSaved() {
   let file = null;
   try { file = new File([blob], fname, { type: 'application/json' }); } catch (e) {}
   if (touch && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-    navigator.share({ files: [file], title: fname }).catch(e => { if (!e || e.name !== 'AbortError') downloadBlob(blob, fname); });
+    // Files only: with a title, iOS "Save to Files" also saves the title as a separate "text" file.
+    navigator.share({ files: [file] }).catch(e => { if (!e || e.name !== 'AbortError') downloadBlob(blob, fname); });
     return;
   }
   downloadBlob(blob, fname);
