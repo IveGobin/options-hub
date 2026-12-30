@@ -809,7 +809,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.34 · m27</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.36 · m29</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -2373,6 +2373,15 @@ function stmtAcct(sections) {
   const row = getData(sections, 'Account Information').find(r => r[2] === 'Account');
   return row ? row[3] : '';
 }
+// Statements whose account holder (Account Information › Name) contains one of these words are never loaded.
+// Whole words, upper / lower case ignored.
+const BLOCKED_NAMES = ['mario', 'vidov'];
+function checkHolder(sections, fileName) {
+  const words = getData(sections, 'Account Information').filter(r => r[2] === 'Name')
+    .flatMap(r => r.slice(3).join(' ').normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}]+/u));
+  if (words.some(w => BLOCKED_NAMES.includes(w)))
+    throw new Error(fileName + ': invalid statement.');
+}
 function stmtEndNav(sections) {
   const cols = colMap(sections, 'Net Asset Value');
   const iCur = ci(cols, 'current total', 6);
@@ -2408,6 +2417,7 @@ function buildDashboard(csvRes, jsonRes, navLog = []) {
   parsed.forEach(p => {
     if (!getData(p.sections, 'Statement').length)
       throw new Error(p.name + ' is not an IBKR Activity Statement CSV.');
+    checkHolder(p.sections, p.name);
   });
   checkOverlap(parsed);
   // Sort by period end ascending
@@ -2610,6 +2620,7 @@ async function loadFiles(files) {
     const pickedCsv = csvRes.map(r => {
       const sections = parseIBKR(r.text);
       if (!getData(sections, 'Statement').length) throw new Error(r.name + ' is not an IBKR Activity Statement CSV.');
+      checkHolder(sections, r.name);
       return csvRecord(r, sections);
     });
     const split = splitCovered(pickedCsv), picks = split.full;
@@ -2759,6 +2770,7 @@ async function restoreBackup(r) {
   if (!doc.files.every(valid)) throw new Error(r.name + ' is damaged: some saved files are incomplete. Nothing was changed.');
   const files = doc.files.map(storedRecord);
   if (!files.some(f => f.kind === 'csv')) throw new Error(r.name + ' contains no statements. Nothing was changed.');
+  files.filter(f => f.kind === 'csv').forEach(f => checkHolder(parseIBKR(f.text), f.name));
   const bakLog = Array.isArray(doc.navLog) ? doc.navLog.filter(NAV_LOG_OK) : [];   // missing in backups made before v2.30
   await _fxReady;
   if (!(await storageReady())) { buildDashboard(files.filter(f => f.kind === 'csv'), files.filter(f => f.kind === 'json'), bakLog); return; }
