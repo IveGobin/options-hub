@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 # Preview iteration, shown after the original's version (e.g. "v2.6 · m5"). Bump on every change to this script.
-PREVIEW_VERSION = 29
+PREVIEW_VERSION = 31
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'IBKR Unified Analyzer.html'
@@ -488,6 +488,23 @@ rep("</style>", """  /* ── Mobile preview: Ticker tab ── */
   body.force-cards .tk-avg-grid { grid-template-columns:1fr 1fr; max-width:480px; }
   body.force-cards .tk-avg.base { grid-column:1 / -1; }
 </style>""")
+
+# ════════════════════════════════════════════════════════════════════
+# Tax tab: the table rows are shown as cards with CSS only (labels come from data-l), so no figure is computed twice
+# ════════════════════════════════════════════════════════════════════
+TAX_CARDS = """
+  P table.tax-table, P table.tax-table tbody { display:block; min-width:0 !important; }
+  P table.tax-table thead, P table.tax-table td:not([data-l]) { display:none; }
+  P table.tax-table tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  P table.tax-table td { display:block; padding:0; border:none !important; text-align:left; font-size:11px; }
+  P table.tax-table td::before { content:attr(data-l); display:block; font-size:9px; font-weight:400; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); }
+  P table.tax-table td:first-child { grid-column:1 / -1; font-size:14px; }
+  P table.tax-table td:first-child::before { display:none; }
+  P #tax-body .tk-cc-body { padding:0 10px 12px; }
+  P #tax-body .table-wrapper { border:none; background:none; overflow:visible; }
+"""
+rep("</style>", "  /* ── Mobile preview: Tax ── */\n  @media(max-width:700px) {" + TAX_CARDS.replace('P ', '')
+    + "  }\n" + TAX_CARDS.replace('P ', 'body.force-cards ') + "</style>")
 
 with open(DST, 'w', encoding='utf-8', newline='') as f:
     f.write(s)

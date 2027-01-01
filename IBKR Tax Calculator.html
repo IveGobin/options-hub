@@ -235,7 +235,7 @@
   </div>
 
   <div class="top-bar">
-    <h1>IBKR <span id="db-title-span"></span> <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v1.0</span></h1>
+    <h1>IBKR <span id="db-title-span"></span> <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v1.1</span></h1>
     <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
       <div class="file-chip"><span>📋</span><span id="chip-csv">—</span></div>
       <div class="file-chip eur-chip" id="chip-fx-wrap" style="display:none">
@@ -339,7 +339,7 @@ const STRINGS = {
     sumNet:         'Net taxable base',
     sumTotal:       'Estimated tax @ 12%',
     sumPriorNote:   '⚠ Stock lots with unknown purchase date are excluded from the estimated total — verify manually.',
-    disclFx:        `<strong>EUR values</strong> are calculated using the HNB middle exchange rate on the date of each transaction (falling back up to 10 days for non-business days). Amounts in <strong style="color:var(--euro)">EUR</strong> are used for official tax filing (PO-SD form). Losses reduce the taxable base within the same tax year. Assigned options may be treated differently. <strong>Consult a licensed tax advisor before filing.</strong>`,
+    disclFx:        `<strong>EUR values</strong> are calculated using the HNB middle exchange rate on the date of each transaction (falling back up to 10 days for non-business days). Amounts in <strong style="color:var(--euro)">EUR</strong> are used for official tax filing (PO-SD form). Losses reduce the taxable base within the same tax year. The premium of assigned options is counted as an option gain on the assignment day and the shares are booked at the strike; the tax office may treat this differently. <strong>Consult a licensed tax advisor before filing.</strong>`,
     disclNoFx:      `<strong>⚠ Exchange rate file not loaded</strong> — only USD values are shown. For official tax filing, add the HNB exchange rate list (JSON) and recalculate. Amounts must be reported in EUR using the HNB/ECB rate on each transaction date.`,
     errNotIBKR:     'File does not appear to be an IBKR Activity Statement CSV.',
   },
@@ -399,7 +399,7 @@ const STRINGS = {
     sumNet:         'Neto oporeziva osnovica',
     sumTotal:       'Procijenjeni porez @ 12%',
     sumPriorNote:   '⚠ Dionice s nepoznatim datumom kupovine isključene su iz gornjeg izračuna — provjeri ručno.',
-    disclFx:        `<strong>EUR vrijednosti</strong> izračunate su koristeći HNB srednji tečaj na datum svake transakcije (uz povratak do 10 dana unazad za neradne dane). Iznosi u <strong style="color:var(--euro)">EUR</strong> koriste se za službenu poreznu prijavu (PO-SD obrazac). Gubici umanjuju poreznu osnovicu unutar iste porezne godine. Opcije dodijeljene (assigned) mogu se tretirati drugačije. <strong>Konzultiraj poreznog savjetnika prije prijave.</strong>`,
+    disclFx:        `<strong>EUR vrijednosti</strong> izračunate su koristeći HNB srednji tečaj na datum svake transakcije (uz povratak do 10 dana unazad za neradne dane). Iznosi u <strong style="color:var(--euro)">EUR</strong> koriste se za službenu poreznu prijavu (PO-SD obrazac). Gubici umanjuju poreznu osnovicu unutar iste porezne godine. Premija dodijeljenih (assigned) opcija računa se kao dobitak od opcije na dan dodjele, a dionice se vode po strikeu; porezna uprava to može tretirati drugačije. <strong>Konzultiraj poreznog savjetnika prije prijave.</strong>`,
     disclNoFx:      `<strong>⚠ Tečajna lista nije učitana</strong> — prikazane su samo USD vrijednosti. Za službenu poreznu prijavu dodaj HNB tečajnu listu (JSON) i ponovi izračun. Iznosi se moraju iskazati u EUR po HNB/ECB tečaju na datum transakcije.`,
     errNotIBKR:     'Datoteka ne izgleda kao IBKR izvod aktivnosti (CSV).',
   }
@@ -407,7 +407,7 @@ const STRINGS = {
 
 // ── CONSTANTS ──────────────────────────────────────────────────
 const TAX_RATE    = 0.12;
-const EXEMPT_DAYS = 730;
+const EXEMPT_YEARS = 2;
 
 // ── STATE ──────────────────────────────────────────────────────
 let _lang         = 'en';
@@ -489,8 +489,12 @@ function parseHNBRate(s) { return parseFloat(String(s).replace(',', '.')); }
 
 function loadFxData(obj) {
   _fxRates = {}; _fxLastDate = null;
-  for (const [k, v] of Object.entries(obj)) {
-    _fxRates[k] = parseHNBRate(v);
+  let prev = null;
+  for (const [k, v] of Object.entries(obj).sort((a,b) => a[0] < b[0] ? -1 : 1)) {
+    const n = parseHNBRate(v);
+    // Skip obviously bad quotes (>5% jump vs. the previous good day, e.g. 1.63 amid 1.14); the lookup then uses the last sane rate.
+    if (!(n > 0) || (prev && Math.abs(n/prev - 1) > 0.05)) continue;
+    prev = n; _fxRates[k] = n;
     const d = new Date(k + 'T00:00:00');
     if (!_fxLastDate || d > _fxLastDate) { _fxLastDate = d; _fxLastKey = k; _fxLastRate = _fxRates[k]; }
   }
@@ -506,7 +510,10 @@ function getFxRate(date) {
   return null;
 }
 
-function toEUR(usd, date) { const r = getFxRate(date); return r ? usd / r : null; }
+function toEUR(v, date, ccy) { if (ccy === 'EUR') return v; const r = getFxRate(date); return r ? v / r : null; }
+function toUSD(v, date, ccy) { if (ccy !== 'EUR') return v; const r = getFxRate(date); return r ? v * r : v; }
+// Tax-free when sold more than 2 calendar years after the purchase.
+function isExempt(buy, sell) { return !!buy && !!sell && sell > new Date(buy.getFullYear() + EXEMPT_YEARS, buy.getMonth(), buy.getDate()); }
 
 function fmt(v, showSign = false, cur = '$') {
   if (v === null || v === undefined || isNaN(+v)) return '—';
@@ -637,34 +644,55 @@ function processTax(sections) {
     optTradesBySym[sym].push({ date: parseTradeDate(r[iTrDate]), qty: num(r[iTrQty]), code: (r[iTrCode]||'').trim() });
   }
 
-  const optSubTotals = (sections['Trades']||[]).filter(r => r[1]==='SubTotal' && r[3]==='Equity and Index Options' && r[4]==='USD');
+  // Realized result per option symbol = IBKR SubTotal realized P/L (summed over all files) + premium of assigned /
+  // exercised contracts. IBKR reports 0 for those and moves the premium into the share cost (Basis column), while
+  // this calculator books the shares at the strike, so the premium has to be counted here.
+  const iTrBasis = ci(trCols, 'basis', 12);
+  const optReal = {};
+  for (const r of (sections['Trades']||[]).filter(r => r[1]==='SubTotal' && r[3]==='Equity and Index Options')) {
+    const sym = (r[iTrSym]||'').trim(); if (!sym) continue;
+    const o = optReal[sym] || (optReal[sym] = { ccy:(r[4]||'').trim(), qty:0, real:0, byDate:[] });
+    o.qty += num(r[iTrQty]); o.real += num(r[iTrRealPL]);
+  }
+  for (const r of optOrderRows) {
+    const o = optReal[(r[iTrSym]||'').trim()]; if (!o) continue;
+    const codes = (r[iTrCode]||'').split(';').map(c => c.trim());
+    const prem = codes.includes('A') || codes.includes('Ex') ? num(r[iTrBasis]) : 0;
+    o.real += prem;
+    const real = num(r[iTrRealPL]) + prem;
+    if (real || ['C','Ep','A','Ex'].some(c => codes.includes(c))) o.byDate.push({ date: parseTradeDate(r[iTrDate]), real });
+  }
+
   const openOptSyms  = new Set((sections['Open Positions']||[]).filter(r => r[1]==='Data' && r[2]==='Summary' && r[3]==='Equity and Index Options').map(r => (r[iOpSym]||'').trim()));
 
   const closedOptions = [];
-  for (const r of optSubTotals) {
-    const sym = (r[iTrSym]||'').trim();
-    if (!sym || num(r[iTrQty]) !== 0 || openOptSyms.has(sym)) continue;
+  for (const sym of Object.keys(optReal)) {
+    const o = optReal[sym], stillOpen = o.qty !== 0 || openOptSyms.has(sym);
+    if (stillOpen && Math.abs(o.real) < 0.005) continue;   // nothing closed yet; partly closed ones count their realized part
     const parsed = parseOptSym(sym); if (!parsed) continue;
-    const realPL  = num(r[iTrRealPL]);
     const trades  = (optTradesBySym[sym]||[]).slice().sort((a,b) => a.date-b.date);
-    const openT   = trades.filter(t => t.qty < 0);
-    const closeT  = trades.filter(t => t.qty > 0 || t.code.includes('A'));
-    const openDate  = openT.length  ? openT[0].date  : null;
-    const closeDate = closeT.length ? closeT[closeT.length-1].date : (trades.length ? trades[trades.length-1].date : null);
+    const closes  = o.byDate.filter(x => x.date).sort((a,b) => a.date-b.date);
+    const closeDate = closes.length ? closes[closes.length-1].date : (trades.length ? trades[trades.length-1].date : null);
+    const openDate  = trades.length && !(closes.length && trades[0].date >= closes[0].date && trades.length === closes.length) ? trades[0].date : null;
     const days    = daysBetween(openDate, closeDate);
-    const exempt  = days !== null && days > EXEMPT_DAYS;
+    const exempt  = isExempt(openDate, closeDate);
+    // EUR: every closing trade at the rate of its own day; what the trade rows do not explain at the last one.
+    const rest    = o.real - closes.reduce((s,x) => s + x.real, 0);
+    const realPL_eur = hasFx ? closes.reduce((s,x) => s + (toEUR(x.real, x.date, o.ccy)||0), 0) + (Math.abs(rest) > 1e-6 ? (toEUR(rest, closeDate, o.ccy)||0) : 0) : null;
+    const realPL  = toUSD(o.real, closeDate, o.ccy);
     const taxable = !exempt && realPL !== 0;
-    const realPL_eur = hasFx ? toEUR(realPL, closeDate) : null;
-    const tax_usd    = taxable && realPL > 0 ? realPL * TAX_RATE : 0;
-    const tax_eur    = taxable && realPL_eur != null && realPL_eur > 0 ? realPL_eur * TAX_RATE : (taxable && realPL > 0 ? null : 0);
+    const tax_usd = taxable && realPL > 0 ? realPL * TAX_RATE : 0;
+    const tax_eur = taxable && realPL_eur != null && realPL_eur > 0 ? realPL_eur * TAX_RATE : (taxable && realPL > 0 && realPL_eur == null ? null : 0);
     closedOptions.push({ sym, ticker: parsed.ticker, type: parsed.type, openDate, closeDate, days, realPL, realPL_eur, exempt, taxable, tax_usd, tax_eur });
   }
 
   const stockOrderRows = (sections['Trades']||[]).filter(r => r[1]==='Data' && r[2]==='Order' && r[3]==='Stocks');
-  const stockBuysBySym = {}, stockSellsBySym = {};
+  const stockBuysBySym = {}, stockSellsBySym = {}, stockCcy = {};
   for (const r of stockOrderRows) {
-    const sym = (r[iTrSym]||'').trim(), qty = num(r[iTrQty]), date = parseTradeDate(r[iTrDate]);
+    // IBKR marks some foreign listings with a lowercase suffix (COPAl = COPA)
+    const sym = (r[iTrSym]||'').trim().replace(/[a-z]+$/, ''), qty = num(r[iTrQty]), date = parseTradeDate(r[iTrDate]);
     if (!sym || !date) continue;
+    stockCcy[sym] = (r[4]||'').trim();
     if (qty > 0) {
       const tc = Math.abs(num(r[iTrProc])) + Math.abs(num(r[iTrComm]));
       if (!stockBuysBySym[sym]) stockBuysBySym[sym] = [];
@@ -678,6 +706,7 @@ function processTax(sections) {
 
   const stockLots = []; let hasPriorPeriod = false;
   for (const sym of Object.keys(stockSellsBySym)) {
+    const ccy = stockCcy[sym];
     const sells    = stockSellsBySym[sym].slice().sort((a,b) => a.date-b.date);
     const buyQueue = (stockBuysBySym[sym]||[]).slice().sort((a,b) => a.date-b.date);
     for (const sell of sells) {
@@ -685,19 +714,20 @@ function processTax(sections) {
       while (left > 0) {
         if (buyQueue.length > 0) {
           const buy = buyQueue[0], mq = Math.min(left, buy.qty);
-          const cost = buy.pricePerShare * mq, proceeds = pps * mq, gain = proceeds - cost;
-          const days = daysBetween(buy.date, sell.date), exempt = days !== null && days > EXEMPT_DAYS;
-          const cost_eur = hasFx ? toEUR(cost, buy.date) : null;
-          const proc_eur = hasFx ? toEUR(proceeds, sell.date) : null;
+          const costN = buy.pricePerShare * mq, procN = pps * mq;   // in the stock's currency
+          const cost = toUSD(costN, sell.date, ccy), proceeds = toUSD(procN, sell.date, ccy), gain = proceeds - cost;
+          const days = daysBetween(buy.date, sell.date), exempt = isExempt(buy.date, sell.date);
+          const cost_eur = hasFx ? toEUR(costN, buy.date, ccy) : null;
+          const proc_eur = hasFx ? toEUR(procN, sell.date, ccy) : null;
           const gain_eur = cost_eur != null && proc_eur != null ? proc_eur - cost_eur : null;
           const tax_usd  = !exempt && gain > 0 ? gain * TAX_RATE : 0;
-          const tax_eur  = !exempt && gain_eur != null && gain_eur > 0 ? gain_eur * TAX_RATE : (!exempt && gain > 0 ? null : 0);
+          const tax_eur  = !exempt && gain_eur != null && gain_eur > 0 ? gain_eur * TAX_RATE : (!exempt && gain > 0 && gain_eur == null ? null : 0);
           stockLots.push({ sym, buyDate: buy.date, sellDate: sell.date, qty: mq, costBasis: cost, proceeds, gain, cost_eur, proceeds_eur: proc_eur, gain_eur, days, exempt, taxable: !exempt, tax_usd, tax_eur, priorPeriod: false });
           buy.qty -= mq; if (buy.qty <= 0) buyQueue.shift(); left -= mq;
         } else {
           hasPriorPeriod = true;
-          const gain = sell.ibkrRL, gain_eur = hasFx ? toEUR(gain, sell.date) : null;
-          stockLots.push({ sym, buyDate: null, sellDate: sell.date, qty: left, costBasis: null, proceeds: pps*left, gain, cost_eur: null, proceeds_eur: hasFx ? toEUR(pps*left, sell.date) : null, gain_eur, days: null, exempt: null, taxable: null, tax_usd: null, tax_eur: null, priorPeriod: true });
+          const gain = toUSD(sell.ibkrRL, sell.date, ccy), gain_eur = hasFx ? toEUR(sell.ibkrRL, sell.date, ccy) : null;
+          stockLots.push({ sym, buyDate: null, sellDate: sell.date, qty: left, costBasis: null, proceeds: toUSD(pps*left, sell.date, ccy), gain, cost_eur: null, proceeds_eur: hasFx ? toEUR(pps*left, sell.date, ccy) : null, gain_eur, days: null, exempt: null, taxable: null, tax_usd: null, tax_eur: null, priorPeriod: true });
           left = 0;
         }
       }

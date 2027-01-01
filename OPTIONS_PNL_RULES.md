@@ -176,7 +176,32 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
   `openPrem` / shares; sum of the "In average" columns = `A+B+C+D+E` (both modes); realized of all option groups =
   Σ `optRealPL` of the ticker. Loading this tab or switching the mode does not move any figure in §6.
 
+## 10. Tax tab (informational view, not P&L)
+
+The `Tax` tab (`buildTaxView` / `renderTaxView`) estimates Croatian capital gains tax (12%) if open positions were
+closed now. It only **reads** the FIFO lots, `unrEur` and the open options' `unrPL`, and changes none.
+
+- Five sections, all closed by default: lots held over 2 years, lots held under 2 years (both grouped by ticker,
+  longest held first), Already realized (by calendar year), Tax gain and Tax loss (largest amount first).
+- Already realized (`buildTaxYears`): options = `realPL` split by closing trade (`byDay`), each at the rate of its day;
+  stocks = FIFO `realEur` per sale, without lots sold after more than 2 years. Must equal `IBKR Tax Calculator.html`
+  for the same statements (it uses the same rules: assigned premium = option gain, shares at the strike).
+- Lot = open FIFO lots of one ticker bought on one day. Tax-free from = purchase date + 2 calendar years + 1 day.
+  Holding time is counted to today, prices are the statement's.
+- Always calculated in EUR: stock lot = value at the statement rate − cost at the rate of the purchase day (assigned
+  shares at the strike, §2); option = `unrPL` at the statement rate. The USD view only converts the result.
+- Tax gain / loss are per position, as if all of it were closed: a stock counts only its lots under 2 years (result
+  of older lots is shown but not counted). All open options count as taxable, whatever their age; options past expiry
+  are left out. Closing commissions are not included.
+- Stocks without lots (`mismatch` / `eurBase`) have no purchase dates: not in the lot lists (named in the note),
+  counted as taxable in Tax gain / loss and marked.
+- Invariant: taxable + not counted of all stocks = Σ `unrEur` of held stocks; options = Σ `unrPL` / statement rate.
+
 ## Changelog
+
+- 2027-01-01 (v2.38): no P&L change. New `Tax` tab (§10): holding period of the lots, realized result by year, taxable
+  gain / loss if closed now. Stock lots also carry `unitEur`. Mobile preview m31. `IBKR Tax Calculator.html` v1.1
+  now counts the premium of assigned options and partly closed options, EUR stocks, COPA / COPAl and skips bad rates.
 
 - 2026-12-22 (v2.32): no P&L change. Charts tab, options P&L by month: earlier years are folded into one row
   (total = sum of that year's months, closed + open); a year folds from April of the next year. Mobile preview m25.

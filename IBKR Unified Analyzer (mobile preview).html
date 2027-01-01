@@ -494,6 +494,19 @@
   .cc-status.assigned { background:rgba(251,146,60,0.14); color:#fb923c; }
   .cc-status.exercised { background:rgba(251,146,60,0.14); color:#fb923c; }
   .cc-status.expired { background:rgba(0,200,83,0.1); color:var(--green); }
+  /* Tax tab */
+  .tax-tk { border-top:1px solid rgba(128,128,128,0.15); }
+  .tax-tk > summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; padding:10px 0; cursor:pointer; list-style:none; font-family:'Space Mono',monospace; font-size:11px; color:var(--muted); }
+  .tax-tk > summary::-webkit-details-marker { display:none; }
+  .tax-tk > summary b { font-weight:400; color:var(--text); }
+  .tax-tk > summary b.pos { color:var(--green); } .tax-tk > summary b.neg { color:var(--red); }
+  .tax-tk-sym { font-weight:700; font-size:13px; color:var(--text); min-width:76px; }
+  .tax-tk-sym::before { content:'▸'; display:inline-block; width:14px; color:var(--muted); transition:transform .15s; }
+  .tax-tk[open] .tax-tk-sym::before { transform:rotate(90deg); }
+  table.tax-table td b { font-weight:700; color:var(--text); }
+  table.tax-table .tax-sub { display:block; font-size:10px; color:var(--muted); }
+  table.tax-table tr.tk-sum td.pos { color:var(--green); } table.tax-table tr.tk-sum td.neg { color:var(--red); }
+  table.tax-table td.pos { color:var(--green); } table.tax-table td.neg { color:var(--red); }
   /* Ticker tab */
   .tk-toolbar select { min-width:150px; font-size:12px; padding:6px 10px; }
   .tk-mode { margin:-4px 0 14px; }
@@ -781,6 +794,28 @@
   }
   body.force-cards .tk-avg-grid { grid-template-columns:1fr 1fr; max-width:480px; }
   body.force-cards .tk-avg.base { grid-column:1 / -1; }
+  /* ── Mobile preview: Tax ── */
+  @media(max-width:700px) {
+  table.tax-table, table.tax-table tbody { display:block; min-width:0 !important; }
+  table.tax-table thead, table.tax-table td:not([data-l]) { display:none; }
+  table.tax-table tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  table.tax-table td { display:block; padding:0; border:none !important; text-align:left; font-size:11px; }
+  table.tax-table td::before { content:attr(data-l); display:block; font-size:9px; font-weight:400; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); }
+  table.tax-table td:first-child { grid-column:1 / -1; font-size:14px; }
+  table.tax-table td:first-child::before { display:none; }
+  #tax-body .tk-cc-body { padding:0 10px 12px; }
+  #tax-body .table-wrapper { border:none; background:none; overflow:visible; }
+  }
+
+  body.force-cards table.tax-table, body.force-cards table.tax-table tbody { display:block; min-width:0 !important; }
+  body.force-cards table.tax-table thead, body.force-cards table.tax-table td:not([data-l]) { display:none; }
+  body.force-cards table.tax-table tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 10px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  body.force-cards table.tax-table td { display:block; padding:0; border:none !important; text-align:left; font-size:11px; }
+  body.force-cards table.tax-table td::before { content:attr(data-l); display:block; font-size:9px; font-weight:400; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); }
+  body.force-cards table.tax-table td:first-child { grid-column:1 / -1; font-size:14px; }
+  body.force-cards table.tax-table td:first-child::before { display:none; }
+  body.force-cards #tax-body .tk-cc-body { padding:0 10px 12px; }
+  body.force-cards #tax-body .table-wrapper { border:none; background:none; overflow:visible; }
 </style>
 </head>
 <body>
@@ -809,7 +844,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.36 · m29</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.38 · m31</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -833,6 +868,7 @@
     <button class="tab-btn" onclick="switchTab(event,'tab-closed')">Closed P&amp;L</button>
     <button class="tab-btn" onclick="switchTab(event,'tab-stocks')">Stocks</button>
     <button class="tab-btn" onclick="switchTab(event,'tab-ticker')">Ticker</button>
+    <button class="tab-btn" onclick="switchTab(event,'tab-tax')">Tax</button>
     <button class="tab-btn" onclick="switchTab(event,'tab-cash')">Cash &amp; Income</button>
     <button class="tab-btn" onclick="switchTab(event,'tab-deposits')">Deposits &amp; Withdrawals</button>
     <button class="tab-btn" onclick="switchTab(event,'tab-charts')">Charts</button>
@@ -1087,6 +1123,14 @@
       <div id="tk-body"></div>
     </div>
   </div><!-- /tab-ticker -->
+
+  <!-- ───── TAB: TAX (holding period of the lots, taxable gain / loss if closed now) ───── -->
+  <div id="tab-tax" class="tab-pane">
+    <div class="section">
+      <div class="section-title">Tax — holding period &amp; what closing now would cost</div>
+      <div id="tax-body"></div>
+    </div>
+  </div><!-- /tab-tax -->
 
   <!-- ───── TAB: CASH & INCOME ───── -->
   <div id="tab-cash" class="tab-pane">
@@ -1638,7 +1682,8 @@ function processIBKR(sections) {
     if (_codes.includes('A') || _codes.includes('Ex')) optTradeMap[sym].assignBasis = (optTradeMap[sym].assignBasis||0) + num(r[itBasis]);
     // Realized P/L by month of the closing trade (assigned / exercised premium included, as in realPL).
     const _real = num(r[itRealPL]) + (_codes.includes('A') || _codes.includes('Ex') ? num(r[itBasis]) : 0);
-    if (d && _real) { const bm = optTradeMap[sym].byMonth || (optTradeMap[sym].byMonth = {}); bm[d.substring(0,7)] = (bm[d.substring(0,7)]||0) + _real; }
+    if (d && _real) { const bm = optTradeMap[sym].byMonth || (optTradeMap[sym].byMonth = {}); bm[d.substring(0,7)] = (bm[d.substring(0,7)]||0) + _real;
+      const bd = optTradeMap[sym].byDay || (optTradeMap[sym].byDay = {}); bd[d] = (bd[d]||0) + _real; }   // Tax tab only
     optTradeMap[sym].netQty += num(r[itQty]);
     optTradeMap[sym]._trades.push({ d, qty: num(r[itQty]) });
   }
@@ -2018,7 +2063,7 @@ function processIBKR(sections) {
         const m = Math.min(lot.remaining, need);
         cost += m*lot.unit;
         costEur += m*lot.unitEur;
-        t.matched.push({ date:lot.date, qty:m, unit:lot.unit });
+        t.matched.push({ date:lot.date, qty:m, unit:lot.unit, gainEur:m*(net/q/dayRate - lot.unitEur) });
         lot.remaining -= m; need -= m;
         if (lot.remaining <= 1e-9) book.lots.shift();
       }
@@ -2072,7 +2117,7 @@ function processIBKR(sections) {
     }
     const realEurFifo = hasFxTable() || b.ccy === 'EUR' ? b.realizedEur : null;
     const held = qtyHeld > 1e-6;
-    const lots = mismatch ? [] : b.lots.map(l => ({ date:l.date, qty:l.remaining, unit:l.unit, assigned:l.assigned, price:l.price }));
+    const lots = mismatch ? [] : b.lots.map(l => ({ date:l.date, qty:l.remaining, unit:l.unit, unitEur:l.unitEur, assigned:l.assigned, price:l.price }));
     const real = b.realized;
     const value = held ? qtyHeld*lastPrice : 0;
     const rEur = realEurFifo != null ? realEurFifo : toEurAmt(real,b.ccy);
@@ -2984,6 +3029,9 @@ function renderDashboard(data, fileName, keepView) {
 
   // ── TICKER (informational view, no effect on any P&L figure) ──
   safeRender('Ticker', () => renderTickerView(data));
+
+  // ── TAX (informational view, no effect on any P&L figure) ──
+  safeRender('Tax', () => renderTaxView(data));
 
   // ── CASH & INCOME ──
   safeRender('Cash & Income', () => renderCashIncome(data));
@@ -4869,6 +4917,137 @@ function renderTickerDetail(data, key) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// TAX — how long each stock lot is held and the taxable gain / loss if a position were closed now
+// (Croatia: 12%, no tax and no deductible loss on lots held for more than 2 years). Informational view, not P&L:
+// it reads the FIFO lots and open options and changes no figure (OPTIONS_PNL_RULES.md §10).
+// ═══════════════════════════════════════════════════════════════════
+const CGT_RATE = 0.12, CGT_EXEMPT_YEARS = 2;
+function buildTaxView(data, now = new Date()) {
+  const rate = data.eurUsdRate > 0 ? data.eurUsdRate : 1;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = (a, b) => Math.round((b - a) / 86400000);
+  const lots = [], positions = [], unknown = [];
+  for (const s of (data.stocksTable || [])) {
+    if (!s.held || !(s.qty > 0)) continue;
+    const pos = { kind:'S', sym:s.sym, qty:s.qty, valueEur:s.valueEur, taxable:0, exempt:0, unknown:false };
+    if (s.lots && s.lots.length && s.lastPrice) {
+      const byDay = {};   // fills of one day are one lot
+      for (const l of s.lots) {
+        const x = byDay[l.date] || (byDay[l.date] = { sym:s.sym, cur:cs(s), date:l.date, qty:0, cost:0, costEur:0, assigned:false });
+        x.qty += l.qty; x.cost += l.qty * l.unit; x.costEur += l.qty * l.unitEur; x.assigned = x.assigned || l.assigned;
+      }
+      for (const x of Object.values(byDay)) {
+        const bought = parseTradeDate(x.date);
+        // first day on which more than 2 years have passed since the purchase
+        x.freeFrom = new Date(bought.getFullYear() + CGT_EXEMPT_YEARS, bought.getMonth(), bought.getDate() + 1);
+        x.held = days(bought, today); x.toFree = days(today, x.freeFrom); x.free = x.toFree <= 0;
+        x.valueEur = x.qty * s.lastPrice / (s.ccy === 'EUR' ? 1 : rate);
+        x.gainEur = x.valueEur - x.costEur;
+        pos[x.free ? 'exempt' : 'taxable'] += x.gainEur;
+        lots.push(x);
+      }
+    } else {   // purchase dates not in the loaded files: counted as taxable, marked
+      pos.unknown = true; pos.taxable = s.unrEur; unknown.push(s.sym);
+    }
+    positions.push(pos);
+  }
+  let expired = 0;
+  for (const o of (data.openPositions || [])) {
+    if (daysLeft(o.expiry) < 0) { expired++; continue; }   // already gone, cannot be closed any more
+    positions.push({ kind:o.type, sym:o.ticker, qty:o.qty, isLong:o.isLong, strike:o.strike, expiry:o.expiry,
+      valueEur:(o.isLong ? 1 : -1) * o.currentValue / rate, taxable:o.unrPL / rate, exempt:0, unknown:false });
+  }
+  lots.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : b.valueEur - a.valueEur);   // longest held first
+  return { over:lots.filter(l => l.free), under:lots.filter(l => !l.free),
+    gains:positions.filter(p => p.taxable >= 0.005).sort((a, b) => b.taxable - a.taxable),
+    losses:positions.filter(p => p.taxable <= -0.005).sort((a, b) => a.taxable - b.taxable), positions, unknown, expired };
+}
+
+// Closed stocks and options by calendar year in EUR, each at the rate of its own day; newest year first.
+function buildTaxYears(data) {
+  const rate = data.eurUsdRate > 0 ? data.eurUsdRate : 1, years = {};
+  const add = (day, k, v) => { const y = +String(day).slice(0, 4); (years[y] || (years[y] = { year:y, opt:0, stk:0, exempt:0 }))[k] += v; };
+  for (const c of (data.closedPL || [])) {
+    const t = data.optTradeMap[c.sym], usd = (d, v) => add(d, 'opt', v / (fxRateOn(d) || rate));
+    let rest = t.realPL;
+    for (const [d, v] of Object.entries(t.byDay || {})) { usd(d, v); rest -= v; }
+    if (Math.abs(rest) > 1e-6) usd(t.lastCloseDate || t.lastDate, rest);
+  }
+  for (const trades of Object.values(data.stockTradeMap || {})) for (const t of trades) {
+    if (!(t.qty < 0)) continue;
+    const sold = parseTradeDate(t.date);
+    const ex = t.matched.filter(m => { const b = parseTradeDate(m.date); return sold > new Date(b.getFullYear() + CGT_EXEMPT_YEARS, b.getMonth(), b.getDate()); }).reduce((n, m) => n + m.gainEur, 0);
+    add(t.date, 'stk', t.realEur - ex);
+    if (ex) add(t.date, 'exempt', ex);
+  }
+  return Object.values(years).map(y => ({ ...y, net:y.opt + y.stk })).sort((a, b) => b.year - a.year);
+}
+
+function renderTaxView(data) {
+  const el = document.getElementById('tax-body');
+  const v = buildTaxView(data);
+  const open = window._taxOpen || (window._taxOpen = {});   // all sections start closed; kept when the currency changes
+  const sum = (a, k) => a.reduce((n, x) => n + x[k], 0);
+  const eur = x => dMoney(x, 'EUR'), pnl = x => dPnl(x, 'EUR');
+  const qtyF = q => q.toLocaleString(undefined, { maximumFractionDigits:4 });
+  const heldF = d => d < 60 ? d + 'd' : d < 730 ? (d / 30.44).toFixed(1) + ' mo' : (d / 365.25).toFixed(1) + ' y';
+  const td = (label, html, cls) => `<td data-l="${label}"${cls ? ` class="${cls}"` : ''}>${html}</td>`;
+  const table = (heads, rows, foot) => `<div class="table-wrapper"><table class="tx-table tax-table"><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}${foot}</tbody></table></div>`;
+  const section = (id, title, info, body, note) => `<details class="tk-cc" data-tax="${id}"${open[id] ? ' open' : ''} ontoggle="window._taxOpen[this.dataset.tax] = this.open"><summary>${title} <b>· ${info}</b></summary><div class="tk-cc-body">${body}<div class="cc-note">${note}</div></div></details>`;
+
+  // Lots grouped by ticker, the ticker with the longest held lot first; every ticker opens on its own.
+  const lotSection = (id, title, list, free, note) => {
+    const last = free ? 'Tax-free since' : 'Tax-free from', gainL = free ? 'Gain (not taxed)' : 'Gain if sold';
+    const groups = {};
+    for (const l of list) (groups[l.sym] || (groups[l.sym] = [])).push(l);
+    const pnlB = x => `<b class="${pnlCls(x)}">${pnl(x)}</b>`;
+    const body = Object.entries(groups).map(([sym, ls]) => {
+      const key = id + ':' + sym;
+      const rows = ls.map(l => `<tr>${td('Bought', `<b>${l.date}</b>${l.assigned ? ' <span class="tx-assign-badge">ASSIGNED</span>' : ''}`)}${td('Held', `${heldF(l.held)}<span class="tax-sub">${l.held} days</span>`)}${td('Shares', qtyF(l.qty))}${td('Cost / share', fmtMoney(l.cost / l.qty, l.cur))}${td('Value', eur(l.valueEur))}${td(gainL, pnl(l.gainEur), pnlCls(l.gainEur))}${td(last, `${fmtDate(l.freeFrom)}${free ? '' : `<span class="tax-sub">in ${l.toFree} days</span>`}`)}</tr>`).join('');
+      return `<details class="tax-tk" data-tax="${escHtml(key)}"${open[key] ? ' open' : ''} ontoggle="window._taxOpen[this.dataset.tax] = this.open"><summary><span class="tax-tk-sym">${escHtml(sym)}</span><span>${ls.length} lot${ls.length === 1 ? '' : 's'} · ${qtyF(sum(ls, 'qty'))} sh</span><span>longest <b>${heldF(ls[0].held)}</b></span><span>${eur(sum(ls, 'valueEur'))}</span>${pnlB(sum(ls, 'gainEur'))}<span>${free ? '' : `first tax-free <b>${fmtDate(ls[0].freeFrom)}</b>`}</span></summary>${table(['Bought', 'Held', 'Shares', 'Cost / share', 'Value', gainL, last], rows, '')}</details>`;
+    }).join('');
+    return section(id, title, list.length ? `${list.length} lot${list.length === 1 ? '' : 's'}, ${eur(sum(list, 'valueEur'))}, ${pnl(sum(list, 'gainEur'))}` : 'none',
+      body || '<div class="tx-empty">No lots.</div>', note);
+  };
+
+  const yearSection = () => {
+    const ys = buildTaxYears(data), cur = ys[0];
+    const rows = ys.map(y => `<tr>${td('Year', `<b>${y.year}</b>`)}${td('Options', pnl(y.opt), pnlCls(y.opt))}${td('Stocks', pnl(y.stk), pnlCls(y.stk))}${td('Taxable result', pnl(y.net), pnlCls(y.net))}${td('Tax 12%', eur(Math.max(0, y.net) * CGT_RATE))}${td('Not taxed (over 2 years)', pnl(y.exempt), pnlCls(y.exempt))}</tr>`).join('');
+    const thisYear = new Date().getFullYear();
+    return section('year', 'Already realized', cur ? `${cur.year}: ${pnl(cur.net)}, tax ${eur(Math.max(0, cur.net) * CGT_RATE)}` : 'none',
+      cur ? table(['Year', 'Options', 'Stocks', 'Taxable result', 'Tax 12%', 'Not taxed (over 2 years)'], rows, '') : '<div class="tx-empty">Nothing closed yet.</div>',
+      `Closed stocks and options by calendar year, each at the exchange rate of its own day. Closing a losing position lowers the tax only up to the taxable result of the same year; a loss is not carried over. Anything closed now counts in ${thisYear}${cur && cur.year < thisYear ? `, for which the loaded statements have no closed trades yet` : ''}. Dividends, interest and currency results are not included.`);
+  };
+
+  const posSection = (id, title, list, taxL, note) => {
+    const gainL = id === 'gain' ? 'Taxable gain' : 'Deductible loss';
+    const rows = list.map(p => {
+      const name = p.kind === 'S' ? 'Stock' : `${p.isLong ? 'Long' : 'Short'} ${p.kind === 'P' ? 'put' : 'call'}`;
+      const sub = p.kind !== 'S' ? `${fmtNative(p.strike, '$', p.strike % 1 === 0 ? 0 : 2)} · ${fmtDate(p.expiry)}`
+        : p.unknown ? 'purchase dates not in the loaded files'
+        : Math.abs(p.exempt) >= 0.005 ? `+ ${pnl(p.exempt)} on lots over 2 years, not counted` : '';
+      return `<tr>${td('Position', `<b>${escHtml(p.sym)}</b>`)}${td('Type', name + (sub ? `<span class="tax-sub">${sub}</span>` : ''))}${td('Qty', qtyF(p.qty))}${td('Value', eur(p.valueEur))}${td(gainL, pnl(p.taxable), pnlCls(p.taxable))}${td(taxL, eur(Math.abs(p.taxable) * CGT_RATE))}</tr>`;
+    }).join('');
+    const t = sum(list, 'taxable');
+    const foot = `<tr class="tk-sum">${td('', 'Total')}<td colspan="3"></td>${td(gainL, pnl(t), pnlCls(t))}${td(taxL, eur(Math.abs(t) * CGT_RATE))}</tr>`;
+    return section(id, title, list.length ? `${list.length} position${list.length === 1 ? '' : 's'}, ${pnl(t)}` : 'none',
+      list.length ? table(['Position', 'Type', 'Qty', 'Value', gainL, taxL], rows, foot) : '<div class="tx-empty">No positions.</div>', note);
+  };
+
+  const calc = `Prices are from the statement (${escHtml(data.period || '')}), holding time is counted to today. Stocks: cost at the exchange rate of each purchase day, value at the statement rate. Options: the statement's unrealized P&amp;L at the statement rate. Closing commissions are not included.`;
+  const fifo = 'A sale always takes the oldest lots first (FIFO). Purchases of one day are one lot.';
+  const unk = v.unknown.length ? ` Not listed, purchase dates are not in the loaded files: ${v.unknown.map(escHtml).join(', ')}.` : '';
+  const exp = v.expired ? ` ${v.expired} option position${v.expired === 1 ? '' : 's'} past expiry left out.` : '';
+  el.innerHTML =
+      lotSection('over', 'Held over 2 years', v.over, true, `Longest held first. Gains on these lots are not taxed and losses cannot be deducted. ${fifo}${unk}`)
+    + lotSection('under', 'Held under 2 years', v.under, false, `Longest held first, so the next lots to become tax-free are on top. ${fifo}${unk}`)
+    + yearSection()
+    + posSection('gain', 'Tax gain', v.gains, 'Tax 12%', `Open stocks and options with the largest taxable gain if the whole position were closed now. ${calc}${exp}`)
+    + posSection('loss', 'Tax loss', v.losses, 'Tax saved 12%', `Open stocks and options with the largest deductible loss if the whole position were closed now. The saving is only real if you have at least that much taxable gain in the same year. ${calc}${exp}`)
+    + '<div class="cc-note">Estimate for Croatian capital gains tax, not tax advice.</div>';
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // DEPOSITS & WITHDRAWALS
 // ═══════════════════════════════════════════════════════════════════
 function renderDeposits(data) {
@@ -5873,7 +6052,7 @@ try { if (localStorage.getItem('ibkr_theme') === 'light') applyTheme(true); } ca
 const UA_I18N = {
   en: {
     tab_portfolio: 'Portfolio', tab_open: 'Open Options', tab_closed: 'Closed P&L',
-    tab_stocks: 'Stocks', tab_ticker: 'Ticker', tab_cash: 'Cash & Income', tab_deposits: 'Deposits & Withdrawals', tab_charts: 'Charts', tab_projection: '⭐ Projection',
+    tab_stocks: 'Stocks', tab_ticker: 'Ticker', tab_tax: 'Tax', tab_cash: 'Cash & Income', tab_deposits: 'Deposits & Withdrawals', tab_charts: 'Charts', tab_projection: '⭐ Projection',
     chart_opt_title: 'Options P&L by month',
     chart_opt_sub: 'Closed P&L + open premium, by month',
     chart_opt_profit: 'Profit', chart_opt_loss: 'Loss', chart_opt_open: 'Open (premium)',
@@ -5915,7 +6094,7 @@ const UA_I18N = {
   },
   hr: {
     tab_portfolio: 'Portfolio', tab_open: 'Otvorene opcije', tab_closed: 'Zatvoreni P&L',
-    tab_stocks: 'Dionice', tab_ticker: 'Ticker', tab_cash: 'Gotovina i prihodi', tab_deposits: 'Depoziti i povlačenja', tab_charts: 'Grafikoni', tab_projection: '⭐ Projekcija',
+    tab_stocks: 'Dionice', tab_ticker: 'Ticker', tab_tax: 'Tax', tab_cash: 'Gotovina i prihodi', tab_deposits: 'Depoziti i povlačenja', tab_charts: 'Grafikoni', tab_projection: '⭐ Projekcija',
     chart_opt_title: 'P&L opcija po mjesecu',
     chart_opt_sub: 'Zatvoreni P&L + otvorena premija, po mjesecu',
     chart_opt_profit: 'Profit', chart_opt_loss: 'Gubitak', chart_opt_open: 'Otvoreno (premija)',
@@ -5970,6 +6149,7 @@ function applyUAI18n() {
     ['tab-closed',    'tab_closed'],
     ['tab-stocks',    'tab_stocks'],
     ['tab-ticker',    'tab_ticker'],
+    ['tab-tax',       'tab_tax'],
     ['tab-cash',      'tab_cash'],
     ['tab-deposits',  'tab_deposits'],
     ['tab-charts',    'tab_charts'],
