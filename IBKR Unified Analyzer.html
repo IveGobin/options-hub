@@ -689,7 +689,7 @@
 <!-- DASHBOARD -->
 <div id="dashboard">
   <div class="top-bar">
-    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.38</span></h1>
+    <h1>IBKR <span>Unified</span> Analyzer <span style="font-size:11px;font-weight:400;color:var(--muted);font-family:'Space Mono',monospace;margin-left:8px;">v2.39</span></h1>
     <div class="top-bar-right">
       <div class="file-chip"><span>📄</span><span id="file-name-text">file.csv</span></div>
       <div id="header-meta" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;display:flex;gap:12px;flex-wrap:wrap;"></div>
@@ -965,10 +965,10 @@
     </div>
   </div><!-- /tab-ticker -->
 
-  <!-- ───── TAB: TAX (holding period of the lots, taxable gain / loss if closed now) ───── -->
+  <!-- ───── TAB: TAX (holding period of the stock lots) ───── -->
   <div id="tab-tax" class="tab-pane">
     <div class="section">
-      <div class="section-title">Tax — holding period &amp; what closing now would cost</div>
+      <div class="section-title">Tax — holding period of your stocks</div>
       <div id="tax-body"></div>
     </div>
   </div><!-- /tab-tax -->
@@ -1523,8 +1523,7 @@ function processIBKR(sections) {
     if (_codes.includes('A') || _codes.includes('Ex')) optTradeMap[sym].assignBasis = (optTradeMap[sym].assignBasis||0) + num(r[itBasis]);
     // Realized P/L by month of the closing trade (assigned / exercised premium included, as in realPL).
     const _real = num(r[itRealPL]) + (_codes.includes('A') || _codes.includes('Ex') ? num(r[itBasis]) : 0);
-    if (d && _real) { const bm = optTradeMap[sym].byMonth || (optTradeMap[sym].byMonth = {}); bm[d.substring(0,7)] = (bm[d.substring(0,7)]||0) + _real;
-      const bd = optTradeMap[sym].byDay || (optTradeMap[sym].byDay = {}); bd[d] = (bd[d]||0) + _real; }   // Tax tab only
+    if (d && _real) { const bm = optTradeMap[sym].byMonth || (optTradeMap[sym].byMonth = {}); bm[d.substring(0,7)] = (bm[d.substring(0,7)]||0) + _real; }
     optTradeMap[sym].netQty += num(r[itQty]);
     optTradeMap[sym]._trades.push({ d, qty: num(r[itQty]) });
   }
@@ -1904,7 +1903,7 @@ function processIBKR(sections) {
         const m = Math.min(lot.remaining, need);
         cost += m*lot.unit;
         costEur += m*lot.unitEur;
-        t.matched.push({ date:lot.date, qty:m, unit:lot.unit, gainEur:m*(net/q/dayRate - lot.unitEur) });
+        t.matched.push({ date:lot.date, qty:m, unit:lot.unit });
         lot.remaining -= m; need -= m;
         if (lot.remaining <= 1e-9) book.lots.shift();
       }
@@ -4532,19 +4531,17 @@ function renderTickerDetail(data, key) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// TAX — how long each stock lot is held and the taxable gain / loss if a position were closed now
-// (Croatia: 12%, no tax and no deductible loss on lots held for more than 2 years). Informational view, not P&L:
-// it reads the FIFO lots and open options and changes no figure (OPTIONS_PNL_RULES.md §10).
+// TAX — how long each stock lot is held (Croatia: no capital gains tax on lots held for more than 2 years).
+// Informational view, not P&L: it reads the FIFO lots and changes no figure (OPTIONS_PNL_RULES.md §10).
 // ═══════════════════════════════════════════════════════════════════
-const CGT_RATE = 0.12, CGT_EXEMPT_YEARS = 2;
+const CGT_EXEMPT_YEARS = 2;
 function buildTaxView(data, now = new Date()) {
   const rate = data.eurUsdRate > 0 ? data.eurUsdRate : 1;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const days = (a, b) => Math.round((b - a) / 86400000);
-  const lots = [], positions = [], unknown = [];
+  const lots = [], unknown = [];
   for (const s of (data.stocksTable || [])) {
     if (!s.held || !(s.qty > 0)) continue;
-    const pos = { kind:'S', sym:s.sym, qty:s.qty, valueEur:s.valueEur, taxable:0, exempt:0, unknown:false };
     if (s.lots && s.lots.length && s.lastPrice) {
       const byDay = {};   // fills of one day are one lot
       for (const l of s.lots) {
@@ -4558,44 +4555,12 @@ function buildTaxView(data, now = new Date()) {
         x.held = days(bought, today); x.toFree = days(today, x.freeFrom); x.free = x.toFree <= 0;
         x.valueEur = x.qty * s.lastPrice / (s.ccy === 'EUR' ? 1 : rate);
         x.gainEur = x.valueEur - x.costEur;
-        pos[x.free ? 'exempt' : 'taxable'] += x.gainEur;
         lots.push(x);
       }
-    } else {   // purchase dates not in the loaded files: counted as taxable, marked
-      pos.unknown = true; pos.taxable = s.unrEur; unknown.push(s.sym);
-    }
-    positions.push(pos);
-  }
-  let expired = 0;
-  for (const o of (data.openPositions || [])) {
-    if (daysLeft(o.expiry) < 0) { expired++; continue; }   // already gone, cannot be closed any more
-    positions.push({ kind:o.type, sym:o.ticker, qty:o.qty, isLong:o.isLong, strike:o.strike, expiry:o.expiry,
-      valueEur:(o.isLong ? 1 : -1) * o.currentValue / rate, taxable:o.unrPL / rate, exempt:0, unknown:false });
+    } else unknown.push(s.sym);   // purchase dates not in the loaded files
   }
   lots.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : b.valueEur - a.valueEur);   // longest held first
-  return { over:lots.filter(l => l.free), under:lots.filter(l => !l.free),
-    gains:positions.filter(p => p.taxable >= 0.005).sort((a, b) => b.taxable - a.taxable),
-    losses:positions.filter(p => p.taxable <= -0.005).sort((a, b) => a.taxable - b.taxable), positions, unknown, expired };
-}
-
-// Closed stocks and options by calendar year in EUR, each at the rate of its own day; newest year first.
-function buildTaxYears(data) {
-  const rate = data.eurUsdRate > 0 ? data.eurUsdRate : 1, years = {};
-  const add = (day, k, v) => { const y = +String(day).slice(0, 4); (years[y] || (years[y] = { year:y, opt:0, stk:0, exempt:0 }))[k] += v; };
-  for (const c of (data.closedPL || [])) {
-    const t = data.optTradeMap[c.sym], usd = (d, v) => add(d, 'opt', v / (fxRateOn(d) || rate));
-    let rest = t.realPL;
-    for (const [d, v] of Object.entries(t.byDay || {})) { usd(d, v); rest -= v; }
-    if (Math.abs(rest) > 1e-6) usd(t.lastCloseDate || t.lastDate, rest);
-  }
-  for (const trades of Object.values(data.stockTradeMap || {})) for (const t of trades) {
-    if (!(t.qty < 0)) continue;
-    const sold = parseTradeDate(t.date);
-    const ex = t.matched.filter(m => { const b = parseTradeDate(m.date); return sold > new Date(b.getFullYear() + CGT_EXEMPT_YEARS, b.getMonth(), b.getDate()); }).reduce((n, m) => n + m.gainEur, 0);
-    add(t.date, 'stk', t.realEur - ex);
-    if (ex) add(t.date, 'exempt', ex);
-  }
-  return Object.values(years).map(y => ({ ...y, net:y.opt + y.stk })).sort((a, b) => b.year - a.year);
+  return { over:lots.filter(l => l.free), under:lots.filter(l => !l.free), unknown };
 }
 
 function renderTaxView(data) {
@@ -4625,41 +4590,13 @@ function renderTaxView(data) {
       body || '<div class="tx-empty">No lots.</div>', note);
   };
 
-  const yearSection = () => {
-    const ys = buildTaxYears(data), cur = ys[0];
-    const rows = ys.map(y => `<tr>${td('Year', `<b>${y.year}</b>`)}${td('Options', pnl(y.opt), pnlCls(y.opt))}${td('Stocks', pnl(y.stk), pnlCls(y.stk))}${td('Taxable result', pnl(y.net), pnlCls(y.net))}${td('Tax 12%', eur(Math.max(0, y.net) * CGT_RATE))}${td('Not taxed (over 2 years)', pnl(y.exempt), pnlCls(y.exempt))}</tr>`).join('');
-    const thisYear = new Date().getFullYear();
-    return section('year', 'Already realized', cur ? `${cur.year}: ${pnl(cur.net)}, tax ${eur(Math.max(0, cur.net) * CGT_RATE)}` : 'none',
-      cur ? table(['Year', 'Options', 'Stocks', 'Taxable result', 'Tax 12%', 'Not taxed (over 2 years)'], rows, '') : '<div class="tx-empty">Nothing closed yet.</div>',
-      `Closed stocks and options by calendar year, each at the exchange rate of its own day. Closing a losing position lowers the tax only up to the taxable result of the same year; a loss is not carried over. Anything closed now counts in ${thisYear}${cur && cur.year < thisYear ? `, for which the loaded statements have no closed trades yet` : ''}. Dividends, interest and currency results are not included.`);
-  };
-
-  const posSection = (id, title, list, taxL, note) => {
-    const gainL = id === 'gain' ? 'Taxable gain' : 'Deductible loss';
-    const rows = list.map(p => {
-      const name = p.kind === 'S' ? 'Stock' : `${p.isLong ? 'Long' : 'Short'} ${p.kind === 'P' ? 'put' : 'call'}`;
-      const sub = p.kind !== 'S' ? `${fmtNative(p.strike, '$', p.strike % 1 === 0 ? 0 : 2)} · ${fmtDate(p.expiry)}`
-        : p.unknown ? 'purchase dates not in the loaded files'
-        : Math.abs(p.exempt) >= 0.005 ? `+ ${pnl(p.exempt)} on lots over 2 years, not counted` : '';
-      return `<tr>${td('Position', `<b>${escHtml(p.sym)}</b>`)}${td('Type', name + (sub ? `<span class="tax-sub">${sub}</span>` : ''))}${td('Qty', qtyF(p.qty))}${td('Value', eur(p.valueEur))}${td(gainL, pnl(p.taxable), pnlCls(p.taxable))}${td(taxL, eur(Math.abs(p.taxable) * CGT_RATE))}</tr>`;
-    }).join('');
-    const t = sum(list, 'taxable');
-    const foot = `<tr class="tk-sum">${td('', 'Total')}<td colspan="3"></td>${td(gainL, pnl(t), pnlCls(t))}${td(taxL, eur(Math.abs(t) * CGT_RATE))}</tr>`;
-    return section(id, title, list.length ? `${list.length} position${list.length === 1 ? '' : 's'}, ${pnl(t)}` : 'none',
-      list.length ? table(['Position', 'Type', 'Qty', 'Value', gainL, taxL], rows, foot) : '<div class="tx-empty">No positions.</div>', note);
-  };
-
-  const calc = `Prices are from the statement (${escHtml(data.period || '')}), holding time is counted to today. Stocks: cost at the exchange rate of each purchase day, value at the statement rate. Options: the statement's unrealized P&amp;L at the statement rate. Closing commissions are not included.`;
+  const calc = `Prices are from the statement (${escHtml(data.period || '')}), holding time is counted to today. Cost at the exchange rate of each purchase day, value at the statement rate. Selling commissions are not included.`;
   const fifo = 'A sale always takes the oldest lots first (FIFO). Purchases of one day are one lot.';
   const unk = v.unknown.length ? ` Not listed, purchase dates are not in the loaded files: ${v.unknown.map(escHtml).join(', ')}.` : '';
-  const exp = v.expired ? ` ${v.expired} option position${v.expired === 1 ? '' : 's'} past expiry left out.` : '';
   el.innerHTML =
-      lotSection('over', 'Held over 2 years', v.over, true, `Longest held first. Gains on these lots are not taxed and losses cannot be deducted. ${fifo}${unk}`)
-    + lotSection('under', 'Held under 2 years', v.under, false, `Longest held first, so the next lots to become tax-free are on top. ${fifo}${unk}`)
-    + yearSection()
-    + posSection('gain', 'Tax gain', v.gains, 'Tax 12%', `Open stocks and options with the largest taxable gain if the whole position were closed now. ${calc}${exp}`)
-    + posSection('loss', 'Tax loss', v.losses, 'Tax saved 12%', `Open stocks and options with the largest deductible loss if the whole position were closed now. The saving is only real if you have at least that much taxable gain in the same year. ${calc}${exp}`)
-    + '<div class="cc-note">Estimate for Croatian capital gains tax, not tax advice.</div>';
+      lotSection('over', 'Held over 2 years', v.over, true, `Longest held first. Gains on these lots are not taxed and losses cannot be deducted. ${fifo} ${calc}${unk}`)
+    + lotSection('under', 'Held under 2 years', v.under, false, `Longest held first, so the next lots to become tax-free are on top. ${fifo} ${calc}${unk}`)
+    + '<div class="cc-note">Based on the Croatian 2-year rule, not tax advice.</div>';
 }
 
 // ═══════════════════════════════════════════════════════════════════

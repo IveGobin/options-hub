@@ -178,26 +178,23 @@ counted. Like §8 it only **reads** existing figures (FIFO book, `optRealPL`, `b
 
 ## 10. Tax tab (informational view, not P&L)
 
-The `Tax` tab (`buildTaxView` / `renderTaxView`) estimates Croatian capital gains tax (12%) if open positions were
-closed now. It only **reads** the FIFO lots, `unrEur` and the open options' `unrPL`, and changes none.
+The `Tax` tab (`buildTaxView` / `renderTaxView`) shows how long the held stock lots have been owned (Croatia: no capital
+gains tax after 2 years). It only **reads** the FIFO lots and changes no figure.
 
-- Five sections, all closed by default: lots held over 2 years, lots held under 2 years (both grouped by ticker,
-  longest held first), Already realized (by calendar year), Tax gain and Tax loss (largest amount first).
-- Already realized (`buildTaxYears`): options = `realPL` split by closing trade (`byDay`), each at the rate of its day;
-  stocks = FIFO `realEur` per sale, without lots sold after more than 2 years. Must equal `IBKR Tax Calculator.html`
-  for the same statements (it uses the same rules: assigned premium = option gain, shares at the strike).
+- Two sections, closed by default: lots held over 2 years and under 2 years, grouped by ticker, longest held first.
 - Lot = open FIFO lots of one ticker bought on one day. Tax-free from = purchase date + 2 calendar years + 1 day.
   Holding time is counted to today, prices are the statement's.
-- Always calculated in EUR: stock lot = value at the statement rate − cost at the rate of the purchase day (assigned
-  shares at the strike, §2); option = `unrPL` at the statement rate. The USD view only converts the result.
-- Tax gain / loss are per position, as if all of it were closed: a stock counts only its lots under 2 years (result
-  of older lots is shown but not counted). All open options count as taxable, whatever their age; options past expiry
-  are left out. Closing commissions are not included.
-- Stocks without lots (`mismatch` / `eurBase`) have no purchase dates: not in the lot lists (named in the note),
-  counted as taxable in Tax gain / loss and marked.
-- Invariant: taxable + not counted of all stocks = Σ `unrEur` of held stocks; options = Σ `unrPL` / statement rate.
+- Always calculated in EUR: value at the statement rate − cost at the rate of the purchase day (assigned shares at the
+  strike, §2). The USD view only converts the result. Selling commissions are not included.
+- Stocks without lots (`mismatch` / `eurBase`) have no purchase dates: not listed, named in the note.
+- Invariant: gain of all lots = Σ `unrEur` of held stocks that have lots.
+- `IBKR Tax Calculator.html` gives the realized result for the tax return and follows §2 (assigned premium = option
+  gain, shares at the strike).
 
 ## Changelog
+
+- 2027-01-01 (v2.39): no P&L change. Tax tab: only the two holding period sections stay; Already realized, Tax gain and
+  Tax loss removed. Mobile preview m32.
 
 - 2027-01-01 (v2.38): no P&L change. New `Tax` tab (§10): holding period of the lots, realized result by year, taxable
   gain / loss if closed now. Stock lots also carry `unitEur`. Mobile preview m31. `IBKR Tax Calculator.html` v1.1
